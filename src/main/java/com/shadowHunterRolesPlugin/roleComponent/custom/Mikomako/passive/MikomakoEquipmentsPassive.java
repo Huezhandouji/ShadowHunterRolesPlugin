@@ -18,35 +18,17 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
 
-/**
- * 被动装备：**☯独苍梅☯ / ☯鹤羽披☯ / ☯血凝恨☯ / ☯踏百川☯**。
- *
- * <table>
- *   <tr><th>槽位</th><th>物品</th><th>附魔</th></tr>
- *   <tr><td>头盔</td><td>☯独苍梅☯（铁头盔）</td><td>保护 I</td></tr>
- *   <tr><td>胸甲</td><td>☯鹤羽披☯（灰白皮革胸甲）</td><td>保护 II</td></tr>
- *   <tr><td>护腿</td><td>☯血凝恨☯（深红皮革裤子）</td><td>保护 I + 火焰保护 I</td></tr>
- *   <tr><td>靴子</td><td>☯踏百川☯（下界合金靴）</td><td>保护 I + 摔落保护 III + 灵魂疾行 III</td></tr>
- * </table>
- *
- * <h2>★★ 与旧版的差别（这是本次修的一个真 BUG）</h2>
- * 旧版 {@code stop()} **无条件清空四个护甲槽** ⇒ 换角色时会把玩家自己的装备一起吞掉。
- * 现在每件装备写入 PDC 标记 {@code mikomako_gear}，{@code stop()} **只回收带标记的那几件**。
- * 另外补了"不可破坏"（需求没写，但角色装备没有补发途径，破了就永久没了 —— 如实申报）。
- */
+/** 梅妻鹤子的被动装备组件，发放带 PDC 归属标记的四件护甲并在停用时只回收带标记装备。 */
 public class MikomakoEquipmentsPassive extends PassiveSkill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "mikomako_equippments_passive";
 
-    /** 装备归属标记（★ 静态键：离线测试需装 KeyFactory 桩）。 */
     private static final NamespacedKey GEAR_KEY = KeyFactory.Registry.of("mikomako_gear");
 
     public MikomakoEquipmentsPassive(String id, ComponentServicesPort services, Specification specification) {
         super(id, services, specification);
     }
 
-    /** 描述符。 */
     public static final class Specification extends PassiveSkill.Specification<MikomakoEquipmentsPassive> {
 
         public Specification() {
@@ -101,7 +83,6 @@ public class MikomakoEquipmentsPassive extends PassiveSkill {
         if (player == null) {
             return;
         }
-        // 只回收带本系统标记的装备（旧版无条件清空 ⇒ 会吞玩家自己的护甲）
         if (ours(player.getInventory().getHelmet())) {
             player.getInventory().setHelmet(null);
         }
@@ -124,7 +105,6 @@ public class MikomakoEquipmentsPassive extends PassiveSkill {
         return meta != null && meta.getPersistentDataContainer().has(GEAR_KEY, PersistentDataType.BYTE);
     }
 
-    /** 底胚：名字 + 皮革染色 + 不可破坏 + 归属标记。 */
     private static ItemStack base(Material material, String name, NamedTextColor color, Color leatherColor) {
         ItemStack stack = new ItemStack(material);
         ItemMeta meta = stack.getItemMeta();
@@ -141,7 +121,6 @@ public class MikomakoEquipmentsPassive extends PassiveSkill {
         return stack;
     }
 
-    /** 追加一条附魔（保留既有 meta，包括 PDC 标记）。 */
     private static ItemStack with(ItemStack stack, Enchantment enchantment, int level) {
         ItemMeta meta = stack.getItemMeta();
         if (meta == null) {

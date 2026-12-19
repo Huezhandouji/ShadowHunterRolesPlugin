@@ -19,148 +19,55 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.List;
 
-/**
- * 「狂躁牧师·马提娜」被动：**诉说苦怒**（狂暴值函数 {@code KUANG}）。
- *
- * <h2>狂暴值本体</h2>
- * 一个 <b>0..{@value #KUANG_MAX}</b> 的整数层数，本组件是它的<b>唯一持有者</b>：
- * <ul>
- *   <li><b>增加</b>：{@link #addKuang(int)} —— 每次<b>成功治疗</b>或<b>成功攻击</b> +1
- *       （主武器的命中由武器调它；海晶灯按"每有一名角色接受治疗 +1"；无人机每个治疗脉冲 +1）；</li>
- *   <li><b>衰减</b>：每秒（{@value #DECAY_PERIOD_TICKS} 刻）−1，下限 0；</li>
- *   <li><b>爆表保护</b>：已在上限就再被加点 ⇒ 返回 {@code false}（调用方据此不再继续结算），
- *       不抛异常、不静默溢出。</li>
- * </ul>
- *
- * <h2>阈值加成（需求 §4「狂暴指数」逐条）</h2>
- * <table border="1">
- *   <tr><th>层数</th><th>效果</th><th>实现落点</th></tr>
- *   <tr><td>1</td><td>每次攻击回复自己 8 点生命</td><td>{@link #applyAttackBonuses(Player, Player)} 经生命组件</td></tr>
- *   <tr><td>4</td><td>每次攻击回复自己 1 点能量</td><td>同上，经能量组件</td></tr>
- *   <tr><td>7</td><td>每次攻击回复自己 5 点 san 值</td><td>同上，经 SanTE 组件</td></tr>
- *   <tr><td>10</td><td>免疫缓慢（<b>不免疫自己技能带来的定身</b>）</td><td>{@link #refreshLayerAuras(Player)} 每刻摘掉身上的缓慢</td></tr>
- *   <tr><td>15</td><td>攻击额外造成 6 点真伤</td><td>{@link #attackTrueDamage()}（与 20 层<b>不叠加</b>）</td></tr>
- *   <tr><td>20</td><td>攻击额外造成 8 点真伤</td><td>同上（20 层取代 15 层）</td></tr>
- *   <tr><td>30</td><td>获得抗性 2</td><td>同上，经 buff 组件（等级 II）</td></tr>
- *   <tr><td>&gt;60</td><td>每秒判定：基础 10% 直接死亡，每高 1 层 +1%，上限 100%；死亡后狂暴清 0</td>
- *       <td>{@link #rollOverloadDeath(Player)}</td></tr>
- *   <tr><td>每 2 层</td><td>周身多一个环绕自身的红石粒子，从<b>脚底</b>逐个叠高
- *       （30 层时最高 2 格；<b>30 层后封顶，不再增高</b>）</td><td>{@link #drawRageOrbit(Player)}</td></tr>
- * </table>
- *
- * <h2>actionbar HUD（2026-10-31 需求）</h2>
- * <ul>
- *   <li>一行显示：{@code 狂暴 <当前>/100 [############]}；</li>
- *   <li><b>60 层前</b>：进度条 12 格，<b>每 5 层</b>多一格**红色** {@code #}（空槽深灰）
- *       ⇒ 5 层 1 格 …… 60 层满格；</li>
- *   <li><b>60 层后</b>：进度条整体变成**快速闪动的红色乱码** —— 每
- *       {@value #HUD_REFRESH_TICKS} 刻（0.1 秒）换一帧，12 格字符随帧变化（亮红/暗红交替）；</li>
- *   <li><b>单一发布者</b>：本组件是马提娜唯一写 actionbar 的组件（actionbar 一行，后写覆盖先写）；
- *       旧的"本组件自己维护的 bossbar"已随本需求移除，不再与框架的 TE/能量 bossbar 叠两条。</li>
- * </ul>
- *
- * <h2>口径申报（如实）</h2>
- * <ol>
- *   <li><b>"免疫缓慢"只挡缓慢药水效果</b>：每刻扫描玩家身上的 {@code SLOWNESS} 并移除。
- *       它<b>不会</b>移除「神罚」引导期的定身 —— 引导期用的是同一个缓慢类型，
- *       所以定身由引导组件<b>每帧重刷</b>（谁后写谁生效），这正是需求"但无法免疫自己技能带来的定身"。</li>
- *   <li><b>第 1 层的"回复 8 点生命"</b>：走生命组件的标准治疗入口 ⇒ 按<b>上限</b>截断
- *       （满血时这次回复不产生效果），与需求字面一致。
- *       <p>★ 此处修的是一个真 bug：旧实现是「上限临时 +8 → 回满 → 去掉上限 → 再扣 8」，
- *       净效果 = <b>把当前生命设成「上限 − 8」</b>（40 血时恒为 32）——
- *       血量 38 时反而会<b>掉到 32</b>，与"回复 8 点"完全相反。</li>
- *   <li><b>真伤不叠加</b>：15 与 20 层同时存在时，取 20 层的 8 点（需求明写"不与 20 层叠加"）。</li>
- *   <li><b>层数显示</b>：主武器 lore 行（{@code MatinaMedicalShovelMainWeapon}）继续显示层数；
- *       运行时 HUD 已改为 <b>actionbar</b>（见上一节），不再使用 bossbar。</li>
- * </ol>
- */
+/** 「马提娜」被动「诉说苦怒」，维护 0 到 100 的狂暴层数（攻击或治疗加 1，每秒衰减 1），并按层数解锁攻击回血、回能、回 SanTE、免疫缓慢、额外真伤、抗性 II 与 60 层以上暴走判定，同时作为角色唯一的 ActionBar 发布者。 */
 public class MatinaKuangPassive extends PassiveSkill implements OperationProvider {
 
-    /** **本组件的登记 id**（★ 知识归属：组件自己）。 */
     public static final String ID = "matina_passive_kuang";
 
-    /** 狂暴值上限（层数）。 */
     public static final int KUANG_MAX = 100;
 
-    /** 衰减周期：每秒 1 层 = 20 刻。 */
     public static final int DECAY_PERIOD_TICKS = 20;
 
-    /** 层数 1：每次攻击回复自己 8 点生命。 */
     public static final int LAYER_SELF_HEAL = 1;
-    /** 层数 4：每次攻击回复自己 1 点能量。 */
     public static final int LAYER_ENERGY_GAIN = 4;
-    /** 层数 7：每次攻击回复自己 5 点 san 值。 */
     public static final int LAYER_SANTE_GAIN = 7;
-    /** 层数 10：免疫缓慢。 */
     public static final int LAYER_SLOW_IMMUNE = 10;
-    /** 层数 15：攻击额外 6 点真伤。 */
     public static final int LAYER_TRUE_DAMAGE_LOW = 15;
-    /** 层数 20：攻击额外 8 点真伤（取代 15 层）。 */
     public static final int LAYER_TRUE_DAMAGE_HIGH = 20;
-    /** 层数 30：获得抗性 2。 */
     public static final int LAYER_RESISTANCE = 30;
-    /** 暴走判定起点：高于该层数每秒掷一次死亡判定。 */
     public static final int OVERLOAD_THRESHOLD = 60;
 
-    // ───────── actionbar HUD（2026-10-31 需求）─────────
+    // ===== HUD 与数值常量 =====
 
-    /** 需求原话："60 层前每 5 层增加一个红色进度" ⇒ 每格代表 5 层。 */
     public static final int LAYERS_PER_BAR_SEGMENT = 5;
 
-    /** 进度条格数（= {@value #OVERLOAD_THRESHOLD} / {@value #LAYERS_PER_BAR_SEGMENT} = 12；即需求原话的 {@code [############]}）。 */
     public static final int BAR_SEGMENTS = OVERLOAD_THRESHOLD / LAYERS_PER_BAR_SEGMENT;
 
-    /** actionbar 刷新间隔（刻）：2 刻 = 0.1 秒 ⇒ 暴走期每秒闪 10 帧（"快速闪动"）。 */
     public static final int HUD_REFRESH_TICKS = 2;
 
-    /** 暴走期乱码字符集（12 格各取一个；只放客户端字体覆盖的 ASCII 符号，且不含 {@code #} / 方括号以不破坏条框可读性）。 */
     private static final String GARBLE_CHARS = "!@%^&*?/\\|<>{}~$";
 
-    /** 暴走期乱码的红色系（亮红 / 暗红交替 ⇒ 闪动感更强）。 */
     private static final NamedTextColor[] GARBLE_COLORS = {NamedTextColor.RED, NamedTextColor.DARK_RED};
 
-    /** 进度条两端括号与空槽的颜色（深灰 —— 让红色填充段成为唯一视觉重点）。 */
     private static final NamedTextColor BAR_DIM_COLOR = NamedTextColor.DARK_GRAY;
 
-    /** 第 1 层的生命回复量。 */
     private static final double ATTACK_SELF_HEAL = 8d;
-    /** 第 4 层的能量回复量。 */
     private static final int ATTACK_ENERGY_GAIN = 1;
-    /** 第 7 层的 san 值回复量。 */
     private static final int ATTACK_SANTE_GAIN = 5;
-    /** 15 层真伤。 */
     private static final double TRUE_DAMAGE_LOW = 6d;
-    /** 20 层真伤。 */
     private static final double TRUE_DAMAGE_HIGH = 8d;
 
-    /** 抗性刷新的短时长（本组件每 20 刻刷一次 ⇒ 给足冗余）。 */
     private static final int RESISTANCE_REFRESH_TICKS = 60;
-    /** 抗性等级：增幅 1 = 抗性 II。 */
     private static final int RESISTANCE_AMPLIFIER = 1;
 
-    /** 环绕粒子的半径（格）。 */
     private static final double ORBIT_RADIUS = 0.9d;
-    /**
-     * **两颗粒子之间的层数间隔**（需求：每两个层数增加一个粒子）。
-     * <p>⇒ 实际画出的粒子数 = {@code floor(min(kuang, 30) / 该值)}。
-     */
+    /** 环绕粒子层数间隔，每 2 层增加 1 颗粒子。 */
     private static final int ORBIT_LAYERS_PER_PARTICLE = 2;
-    /**
-     * **满配层数**（需求：到达 30 层时旋转粒子最高到 2 格，且**此后封顶**）。
-     * <p>它与 {@link #ORBIT_LAYERS_PER_PARTICLE} 一起定义整条高度曲线：
-     * 30 层 ⇒ 15 颗 ⇒ 最高那颗恰好在脚底上方 {@value #ORBIT_MAX_HEIGHT} 格；
-     * 层数再高也都按 30 层画（不会继续往上涨）。
-     */
+    /** 环绕粒子的封顶层数（30 层后不再增高或增多）。 */
     private static final int ORBIT_FULL_LAYER = 30;
-    /** **满配高度**（格；从脚底起算）。 */
     private static final double ORBIT_MAX_HEIGHT = 2.0d;
-    /**
-     * 每层抬高（格）——"逐个叠高"。
-     * <p>由「30 层时最高 2 格」反解：最高那颗是第 {@code 30/2 - 1 = 14} 个间隙 ⇒ 步长 = 2/14。
-     */
     private static final double ORBIT_STEP_Y =
             ORBIT_MAX_HEIGHT / (ORBIT_FULL_LAYER / (double) ORBIT_LAYERS_PER_PARTICLE - 1d);
-    /** **满配时的粒子数**（30 层 ⇒ 15 颗；层数再高也不超过它）。 */
     private static final int ORBIT_MAX_PARTICLES = ORBIT_FULL_LAYER / ORBIT_LAYERS_PER_PARTICLE;
 
     private VitalsComponent vitals;
@@ -168,28 +75,21 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
     private SanTEComponent sante;
     private BuffComponent buff;
 
-    /** ★ 真值：当前狂暴层数（唯一持有处）。 */
+    // ===== 运行期状态 =====
     private int kuang;
 
-    /** 每秒衰减用的计时（刻）。 */
     private int decayCounter;
 
-    /** 环绕粒子的相位（每帧推进 ⇒ 整圈都在转）。 */
     private double orbitPhase;
 
-    /** actionbar HUD 的刷新计时（刻；到 {@link #HUD_REFRESH_TICKS} 出一帧）。 */
     private int hudCounter;
 
-    /** 暴走期乱码帧号（每出一帧 +1 ⇒ 相邻两帧的乱码不同，形成"快速闪动"）。 */
     private int garbleFrame;
 
     public MatinaKuangPassive(String id, ComponentServicesPort services, Specification specification) {
         super(id, services, specification);
     }
 
-    /**
-     * 本组件的**被动描述符**（无栏位 ⇒ 天然不占热键栏）。
-     */
     public static final class Specification extends PassiveSkill.Specification<MatinaKuangPassive> {
 
         public Specification() {
@@ -207,7 +107,7 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         }
     }
 
-    // ───────── 生命周期 ─────────
+    // ===== 生命周期 =====
 
     @Override
     public void start() {
@@ -229,7 +129,7 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         garbleFrame = 0;
     }
 
-    // ───────── 每刻：衰减 / 阈值光环 / 暴走判定 / 粒子 / 显示 ─────────
+    /** 每刻推进衰减、免疫缓慢、环绕粒子与 ActionBar 刷新。 */
 
     @Override
     public void update() {
@@ -238,7 +138,6 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
             return;
         }
 
-        //① 每秒 −1 层，并在此节拍上做"每秒一次"的两件事（超载判定 + 阈值光环刷新）
         decayCounter++;
         if (decayCounter >= DECAY_PERIOD_TICKS) {
             decayCounter = 0;
@@ -249,34 +148,25 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
             refreshLayerAuras(owner);
         }
 
-        //② 免疫缓慢（每刻都要判：定身之外的一切缓慢都不该留住）
         if (kuang >= LAYER_SLOW_IMMUNE) {
             stripSlowness(owner);
         }
 
-        //③ 每层一个环绕自身的红石粒子（逐个叠高）
         drawRageOrbit(owner);
 
-        //④ actionbar HUD：狂暴值 + 进度条（60 层后乱码闪动）；每 HUD_REFRESH_TICKS 刻一帧
         if (++hudCounter >= HUD_REFRESH_TICKS) {
             hudCounter = 0;
             publishHud(owner);
         }
     }
 
-    // ───────── 公开读 / 写口（同角色其它组件用） ─────────
+    // ===== 读写入口与阈值加成 =====
 
-    /** 当前狂暴层数（读口）。 */
     public int kuang() {
         return kuang;
     }
 
-    /**
-     * **增加狂暴值**（唯一写入入口）。
-     *
-     * @param amount 增加量（&le; 0 ⇒ 不做任何事）
-     * @return 是否计入：{@code false} = 已在上限（本次增加被丢弃，调用方据此停止后续结算）
-     */
+    /** 增加狂暴值，已在上限时忽略并返回 false。 */
     public boolean addKuang(int amount) {
         if (amount <= 0) {
             return false;
@@ -288,39 +178,30 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         return true;
     }
 
-    /** **成功治疗 / 成功攻击各记 1 层**（需求原话；语义 = {@code addKuang(1)}）。 */
     public boolean addKuang() {
         return addKuang(1);
     }
 
-    /** 直接把狂暴值清 0（暴走死亡后 / 调试用）。 */
     public void clearKuang() {
         kuang = 0;
     }
 
-    /** 直接写入（调试 / 运维用；内部 clamp 到 {@code [0, KUANG_MAX]}）。 */
     public void setKuang(int value) {
         kuang = Math.clamp(value, 0, KUANG_MAX);
     }
 
-    // ───────── 供给其它组件的效果口 ─────────
-
-    /** 第 1 层是否生效。 */
     public boolean hasSelfHeal() {
         return kuang >= LAYER_SELF_HEAL;
     }
 
-    /** 第 10 层是否生效（免疫缓慢）。 */
     public boolean hasSlowImmunity() {
         return kuang >= LAYER_SLOW_IMMUNE;
     }
 
-    /** 第 30 层是否生效（抗性 2）。 */
     public boolean hasResistance() {
         return kuang >= LAYER_RESISTANCE;
     }
 
-    /** 当前攻击附带的**额外真伤**（15 层 6 点；20 层起 8 点，**不叠加**）。 */
     public double attackTrueDamage() {
         if (kuang >= LAYER_TRUE_DAMAGE_HIGH) {
             return TRUE_DAMAGE_HIGH;
@@ -331,16 +212,7 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         return 0d;
     }
 
-    /**
-     * **一次成功攻击的狂暴结算**（主武器命中后调用一次）。
-     *
-     * <p>逐条对应需求：① 层数 1 ⇒ 回复自己 8 点生命；② 层数 4 ⇒ 回复 1 点能量；
-     * ③ 层数 7 ⇒ 回复 5 点 san 值；④ 层数 15/20 ⇒ 对<b>本次命中者</b>追加真伤（不叠加）。
-     * <p>每次调用还会记 1 层狂暴（"每次成功攻击 +1"）。
-     *
-     * @param attacker 攻击者（= 本组件的自己）
-     * @param victim   本次命中者（可为 {@code null}：只结算自身加成，不追加真伤）
-     */
+    /** 结算一次成功攻击带来的狂暴层数与 1、4、7、15、20 层攻击加成。 */
     public void applyAttackBonuses(Player attacker, Player victim) {
         if (attacker == null) {
             return;
@@ -363,35 +235,24 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         addKuang();
     }
 
-    // ───────── 内部：阈值光环 ─────────
+    // ===== 光环、暴走与环绕粒子 =====
 
-    /** 每秒刷新一次"持续型"阈值加成（目前只有 30 层的抗性 2）。 */
     private void refreshLayerAuras(Player owner) {
         if (kuang >= LAYER_RESISTANCE && buff != null) {
             buff.applyPotionEffect(PotionEffectType.RESISTANCE, RESISTANCE_REFRESH_TICKS, RESISTANCE_AMPLIFIER);
         }
     }
 
-    /**
-     * **免疫缓慢**：把玩家身上的 {@code SLOWNESS} 全部摘掉。
-     * <p>★ 刻意**不区分**来源 —— 需求已明写"无法免疫自己技能带来的定身"，而"神罚"引导期
-     * <b>每帧重刷</b>定身 ⇒ 本处摘掉后会被引导帧立刻写回 ⇒ 定身照常生效（谁后写谁生效）。
-     */
+    /** 移除玩家身上的缓慢效果，神罚等自技能定身由对应技能每刻写回。 */
     private void stripSlowness(Player owner) {
         if (owner.hasPotionEffect(PotionEffectType.SLOWNESS)) {
             owner.removePotionEffect(PotionEffectType.SLOWNESS);
         }
     }
 
-    // ───────── 内部：暴走判定 ─────────
+    // ===== 暴走判定 =====
 
-    /**
-     * **高于 60 层时的每秒死亡判定**（需求）：基础 10%，每高 1 层 +1%，上限 100%。
-     *
-     * <p>死亡经生命组件的真伤入口结算（保留击杀归属与游戏模式判定），随后<b>狂暴清 0</b>。
-     * <p>概率以「狂暴 − 60 + 9」表达：61 层 = 10%，70 层 = 19%，n ≥ 151 层 = 100%
-     * （本组件的上限 100 ⇒ 实际最大 49%）。
-     */
+    /** 高于 60 层时每秒执行暴走死亡判定（基础 10%，每层加 1%），触发后清零狂暴。 */
     private void rollOverloadDeath(Player owner) {
         if (kuang <= OVERLOAD_THRESHOLD) {
             return;
@@ -407,18 +268,9 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         clearKuang();
     }
 
-    // ───────── 内部：生命回复 / 粒子 / 显示 ─────────
+    // ===== 回复、粒子与 HUD =====
 
-    /**
-     * **回复 {@code amount} 点生命**（第 1 层的"每次攻击回复自己 8 点生命"）。
-     *
-     * <p>走生命组件的标准治疗入口（{@link VitalsComponent#heal(Player, double)}）：
-     * 内部按目标<b>当前上限</b>截断 ⇒ 满血时这次回复不产生效果，与需求字面一致。
-     *
-     * <p>★ 修复记录：旧实现走的是「上限临时 +{@code amount} → 回满 → 去掉上限 → 再扣 {@code amount}」，
-     * 净效果是**把当前生命设成「上限 − amount」**（40 血时恒为 32）⇒ 血量高于 32 时反而掉血。
-     * 现改为标准治疗，语义与"回复 8 点生命"对齐，且不再往玩家身上挂任何临时属性修饰符。
-     */
+    /** 通过生命组件按当前上限回复自身生命。 */
     private void healSelf(Player owner, double amount) {
         if (vitals == null || owner == null || amount <= 0d) {
             return;
@@ -426,20 +278,8 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         vitals.heal(owner, amount);
     }
 
-    /**
-     * **狂暴环绕粒子**：起点在<b>角色脚底</b>，每 {@value #ORBIT_LAYERS_PER_PARTICLE} 层加一颗，
-     * 逐颗抬高；30 层时最高一颗恰好在脚底上方 {@value #ORBIT_MAX_HEIGHT} 格。
-     *
-     * <p>★ <b>30 层封顶</b>（{@value #ORBIT_FULL_LAYER} 层 = 满配）：粒子数与高度都在 30 层达到上限，
-     * 之后**不再增高、不再变多** —— 30 层往上到 {@value #KUANG_MAX} 层，视觉形态完全一致，
-     * 超出的层数只体现在阈值加成（抗性 / 真伤 / 暴走判定）与 actionbar 数字上。
-     *
-     * <p>为什么封顶：100 层若不封顶 ⇒ 50 颗粒子排到约 6.86 格高，会盖住准星、且每刻
-     * 50 颗红石粉的可见距离过远（远处玩家也渲染）⇒ 既吵又贵。30 层（15 颗 / 2 格）是
-     * 需求钉死的"满配形态"，视觉上已经足够表达"狂躁值拉满"。
-     */
+    /** 绘制脚底逐颗叠高的狂暴环绕红石粒子，30 层封顶。 */
     private void drawRageOrbit(Player owner) {
-        // ★ 30 层封顶：粒子数取 min(层数/2, 满配粒子数) ⇒ 30 层之后恒定
         int particles = orbitParticleCount(kuang);
         if (particles <= 0) {
             return;
@@ -452,71 +292,44 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         if (orbitPhase > Math.PI * 2d) {
             orbitPhase -= Math.PI * 2d;
         }
-        //★ 锚点 = 脚底（owner.getLocation() 的 y 就是脚底）⇒ 不再 +1.0 抬到腰间
         Location center = owner.getLocation().clone();
         MatinaRageVfx.rageOrbit(world, center, particles,
                 orbitPhase, ORBIT_RADIUS, ORBIT_STEP_Y);
     }
 
-    /**
-     * ★ **环绕粒子数**（纯函数 ⇒ 可离线穷举单测）：由狂暴层数算出"这一帧画几颗"。
-     *
-     * <p>口径：{@code floor(min(层数, 30) / 2)} ⇒ 30 层满配 15 颗，**30 层之后恒定 15 颗**
-     * （不封顶的话 100 层会画 50 颗、堆到 6.86 格高，盖准星又费性能）。
-     *
-     * @param kuang 狂暴层数（负值 ⇒ 0）
-     * @return 应画的粒子数（0 .. {@link #ORBIT_MAX_PARTICLES}）
-     */
+    /** 计算当前狂暴层数对应的环绕粒子数量，30 层封顶为 15 颗。 */
     public static int orbitParticleCount(int kuang) {
         int capped = Math.min(Math.max(0, kuang), ORBIT_FULL_LAYER);
         return capped / ORBIT_LAYERS_PER_PARTICLE;
     }
 
-    /**
-     * ★ **环绕粒子的最高高度**（纯函数 ⇒ 可离线穷举单测）：最后一颗粒子相对脚底的高度（格）。
-     *
-     * <p>= {@code (粒子数 − 1) × ORBIT_STEP_Y}；0 颗 ⇒ 0。因为粒子数在 30 层封顶，
-     * 本值在 30 层达到 {@value #ORBIT_MAX_HEIGHT} 之后**不再增长**。
-     */
+    /** 计算当前狂暴层数对应的环绕粒子最高高度，30 层封顶为 2 格。 */
     public static double orbitTopHeight(int kuang) {
         int particles = orbitParticleCount(kuang);
         return particles <= 0 ? 0d : (particles - 1) * ORBIT_STEP_Y;
     }
 
-    /** **满配层数**（30 层）——供 UI / lore / 测试读。 */
     public static int orbitFullLayer() {
         return ORBIT_FULL_LAYER;
     }
 
-    /** **满配粒子数**（15 颗）——供 UI / lore / 测试读。 */
     public static int orbitMaxParticles() {
         return ORBIT_MAX_PARTICLES;
     }
 
-    // ───────── actionbar HUD（狂暴值 + 进度条；2026-10-31 需求）─────────
+    // ===== ActionBar 进度条 =====
 
-    /**
-     * **进度条已填充格数**（纯函数 ⇒ 离线可测）：
-     * {@code floor(clamp(层数, 0, 60) / 5)} ⇒ 0 层 0 格、5 层 1 格 …… 60 层满 12 格。
-     */
+    /** 计算 60 层前已填充的进度格数，每 5 层 1 格，满 12 格。 */
     public static int barFilled(int kuang) {
         int layers = Math.clamp(kuang, 0, OVERLOAD_THRESHOLD);
         return layers / LAYERS_PER_BAR_SEGMENT;
     }
 
-    /** 是否进入"暴走乱码"显示区（需求：60 层后）。 */
     public static boolean isOverloadDisplay(int kuang) {
         return kuang > OVERLOAD_THRESHOLD;
     }
 
-    /**
-     * **actionbar 进度条**（纯函数 ⇒ 离线可测）。
-     * <ul>
-     *   <li>60 层前：{@code [############]} —— 前 {@link #barFilled(int)} 格为**红色加粗** {@code #}，
-     *       其余深灰 {@code #}（槽位固定 12 格，只靠颜色区分"进度"）；</li>
-     *   <li>60 层后：12 格全部换成随帧变化的**红色乱码**（亮红 / 暗红交替）。</li>
-     * </ul>
-     */
+    /** 构建 ActionBar 进度条，60 层前为红灰分段，60 层后切换为随帧闪动的红色乱码。 */
     public static Component barComponent(int kuang, int frame) {
         Component bar = Component.text("[").color(BAR_DIM_COLOR);
         if (isOverloadDisplay(kuang)) {
@@ -539,10 +352,6 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         return bar.append(Component.text("]").color(BAR_DIM_COLOR));
     }
 
-    /**
-     * 暴走乱码第 {@code index} 格的字符：**同帧同串、不同帧不同**（形成"快速闪动"；也便于离线测试）。
-     * <p>用整数哈希而不是 {@code Random}：不持有随机状态 ⇒ 纯函数、可复现、无需可测性妥协。
-     */
     private static char garbleChar(int frame, int index) {
         int state = frame * 0x9E3779B9 + index * 1103515245 + 0x632BE5AB;
         state ^= (state >>> 16);
@@ -550,10 +359,7 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         return GARBLE_CHARS.charAt(pick % GARBLE_CHARS.length());
     }
 
-    /**
-     * **actionbar 整行**（纯函数 ⇒ 离线可测）：{@code 狂暴 74/100 [############]}；
-     * 60 层后追加红色「暴走」标记。
-     */
+    /** 构建整行 ActionBar 文本，60 层后追加暴走标记。 */
     public static Component hudComponent(int kuang, int frame) {
         int clamped = Math.clamp(kuang, 0, KUANG_MAX);
         Component text = Component.text("狂暴 ").color(NamedTextColor.DARK_RED).decorate(TextDecoration.BOLD)
@@ -566,25 +372,13 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         return text;
     }
 
-    /** 把这一帧 HUD 发给玩家（本组件 = 马提娜唯一 actionbar 发布者）。 */
     private void publishHud(Player owner) {
         owner.sendActionBar(hudComponent(kuang, garbleFrame++));
     }
 
-    // ───────── 调试操作面（可选加入 OperationProvider 的那一条） ─────────
+    // ===== 操作面与读口 =====
 
-    /**
-     * **组件操作面**：把外部字符串指令**薄适配**到本组件既有强类型方法。
-     *
-     * <pre>
-     * value            读：当前狂暴层数
-     * add &lt;int≥0&gt;      写：{@link #addKuang(int)} ⇒ 回写后值
-     * set &lt;int≥0&gt;      写：{@link #setKuang(int)}（内部 clamp）⇒ 回写后值
-     * clear            写：狂暴清 0 ⇒ 回写后值
-     * tags             读：当前生效的阈值标签（逗号分隔；无 ⇒ "none"）
-     * </pre>
-     * 三态返回：{@code null} = 未识别 / 拒绝；非空串 = 规范化值。
-     */
+    /** 组件操作面，支持 {@code value}、{@code add}、{@code set}、{@code clear} 与 {@code tags}。 */
     @Override
     public String onOperationCommand(String payload) {
         if (payload == null) {
@@ -643,7 +437,6 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         }
     }
 
-    /** 非负整数解析：非数字 / 负数 / 溢出 ⇒ {@code -1}（调用方据此拒绝）。 */
     private static int parseNonNegative(String token) {
         try {
             int value = Integer.parseInt(token);
@@ -653,20 +446,15 @@ public class MatinaKuangPassive extends PassiveSkill implements OperationProvide
         }
     }
 
-    /** 供探针 / 调试读：本组件当前是否在超载区。 */
     public boolean overloaded() {
         return kuang > OVERLOAD_THRESHOLD;
     }
 
-    /** 供探针 / 调试读：当前 actionbar HUD 的纯文本（未到刷新帧也能读）。 */
     public String hudText() {
         return PlainTextComponentSerializer.plainText().serialize(hudComponent(kuang, garbleFrame));
     }
 
-    /**
-     * **主武器 lore 行**（狂暴值的玩家可见展示）。
-     * <p>主武器只调这一行静态方法即可把当前层数写进自己的 lore。
-     */
+    /** 构建供主武器 lore 显示的狂暴层数文本行。 */
     public static Component loreLineFor(int kuang) {
         return Component.text("狂暴：" + kuang + " 层").color(NamedTextColor.RED).decorate(TextDecoration.BOLD)
                 .append(Component.text(kuang > OVERLOAD_THRESHOLD ? "（暴走判定中）" : "")

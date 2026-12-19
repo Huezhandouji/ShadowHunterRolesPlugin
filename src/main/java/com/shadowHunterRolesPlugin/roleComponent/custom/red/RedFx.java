@@ -10,12 +10,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
-/**
- * 「红」的粒子与音效库（纯静态，无状态）。
- *
- * <p>需求配色：**红白紫**为主，二技能带一点黑。所有需要 data 的粒子都把 data 放在末位实参
- * （工程闸门 {@code ParticleDataContractTest} 的判据）。
- */
+/** 「红」的静态粒子与音效工具，以红白紫为主色，所有带数据参数的粒子均走末位 data 重载。 */
 public final class RedFx {
 
     public static final Particle.DustOptions RED = new Particle.DustOptions(Color.fromRGB(0xE6, 0x12, 0x2B), 1.1f);
@@ -29,12 +24,8 @@ public final class RedFx {
     private RedFx() {
     }
 
-    // ───────── 普攻 / 穿刺 ─────────
+    // ===== 普攻与流血 =====
 
-    /**
-     * 穿刺起手：先在面前画一个圆，四个四分之一处各一根短柱，圆中间再竖起主穿刺柱，
-     * 柱上缠绕螺旋粒子（需求逐条）。
-     */
     public static void pierceCast(Player player, double length, boolean grand) {
         World world = player.getWorld();
         Location eye = player.getEyeLocation();
@@ -55,7 +46,6 @@ public final class RedFx {
                     .add(up.clone().multiply(Math.sin(a) * radius));
             world.spawnParticle(Particle.DUST, at, 1, 0d, 0d, 0d, 0d, i % 3 == 0 ? WHITE : RED);
         }
-        // 四个四分之一处：向外短柱
         for (int q = 0; q < 4; q++) {
             double a = Math.toRadians(q * 90d);
             Vector radial = right.clone().multiply(Math.cos(a)).add(up.clone().multiply(Math.sin(a)));
@@ -64,7 +54,6 @@ public final class RedFx {
                 world.spawnParticle(Particle.DUST, at, 1, 0d, 0d, 0d, 0d, k % 2 == 0 ? PURPLE : RED);
             }
         }
-        // 主穿刺柱 + 缠绕
         int steps = (int) Math.round(length / 0.25d);
         for (int i = 0; i <= steps; i++) {
             double t = i / (double) steps;
@@ -78,7 +67,6 @@ public final class RedFx {
         world.spawnParticle(Particle.SWEEP_ATTACK, center, grand ? 3 : 1, 0.15d, 0.15d, 0.15d, 0d);
     }
 
-    /** 命中：血迹喷溅（红方块 + 红尘）。 */
     public static void bloodSplat(Player victim, int amount) {
         if (victim == null || !victim.isOnline()) {
             return;
@@ -88,15 +76,13 @@ public final class RedFx {
         victim.getWorld().spawnParticle(Particle.DUST, at, 8, 0.25d, 0.3d, 0.25d, 0d, RED);
     }
 
-    /** 流血每秒的滴落。 */
     public static void bleedTick(Player victim) {
         victim.getWorld().spawnParticle(Particle.BLOCK, victim.getLocation().add(0d, 0.9d, 0d),
                 10, 0.25d, 0.35d, 0.25d, 0.08d, BLOOD_BLOCK);
     }
 
-    // ───────── 范围勾勒 ─────────
+    // ===== 范围特效 =====
 
-    /** 技能范围圈（{@code phase} 让边缘缓慢旋转）。 */
     public static void rangeRing(Location center, double radius, int phase, boolean dark) {
         World world = center.getWorld();
         int points = 80;
@@ -111,7 +97,6 @@ public final class RedFx {
         }
     }
 
-    /** 二技能：药水粒子场（范围内部缓慢翻涌）。 */
     public static void potionField(Location center, double radius, int phase) {
         World world = center.getWorld();
         for (int i = 0; i < 18; i++) {
@@ -127,7 +112,6 @@ public final class RedFx {
         }
     }
 
-    /** 二技能收束：黑红向外爆开。 */
     public static void darkBurst(Location center, double radius) {
         World world = center.getWorld();
         for (int ring = 0; ring < 3; ring++) {
@@ -142,9 +126,8 @@ public final class RedFx {
         world.spawnParticle(Particle.WITCH, center.clone().add(0d, 1.2d, 0d), 40, 1.2d, 0.8d, 1.2d, 0.05d);
     }
 
-    // ───────── 大招 ─────────
+    // ===== 大招 =====
 
-    /** 引导：四根红石柱从地面升起、旋转向上（{@code tick} 0..20）。 */
     public static void ultColumns(Location center, int tick) {
         World world = center.getWorld();
         double rise = Math.min(2.4d, tick * 0.14d);
@@ -165,7 +148,6 @@ public final class RedFx {
         }
     }
 
-    /** 引导结束：四面红石柱汇入自身，再向外爆开。 */
     public static void ultConverge(Location center, double radius) {
         World world = center.getWorld();
         for (int q = 0; q < 4; q++) {
@@ -189,7 +171,6 @@ public final class RedFx {
         }
     }
 
-    /** 大招期间：身周缓慢旋转的红白光环。 */
     public static void ultAura(Player player, int phase) {
         Location base = player.getLocation().add(0d, 1d, 0d);
         World world = base.getWorld();
@@ -200,7 +181,7 @@ public final class RedFx {
         }
     }
 
-    // ───────── 音效 ─────────
+    // ===== 音效 =====
 
     public static void pierceCast(Player player) {
         player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ZOMBIE_BREAK_WOODEN_DOOR, 0.9f, 1.05f);

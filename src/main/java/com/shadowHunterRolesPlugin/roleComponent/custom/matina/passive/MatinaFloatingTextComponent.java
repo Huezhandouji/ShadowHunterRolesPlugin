@@ -9,111 +9,39 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.List;
 
-/**
- * 「狂躁牧师·马提娜」的**风格悬浮文本**（继承通用 {@link FloatingTextComponent}，
- * 只换词库 / 风格 / 外观）。
- *
- * <h2>人设：上班牛马 + 圣女 + 狂躁</h2>
- * 三股劲儿拧在一起：
- * <ul>
- *   <li><b>牛马</b> —— 嘴上全是"加班 / 值班 / 排班 / KPI / 扣工资"的怨气；</li>
- *   <li><b>圣女</b> —— 张口就是"神谕 / 圣光 / 净化 / 罪业 / 救赎"的圣职腔；</li>
- *   <li><b>狂躁</b> —— 这两股劲儿互相打架，于是话里带刺、带喘、带笑，
- *       上一句还在虔诚祈祷，下一句就"都该下地狱"。</li>
- * </ul>
- *
- * <h2>★ 语气随狂暴层数迁移（本类的核心机制）</h2>
- * 本组件读同角色 {@link MatinaKuangPassive} 的当前层数，把每一句话按**当时的狂暴值**
- * 分成两套词库与两套观感：
- * <table border="1">
- *   <tr><th>档位</th><th>层数</th><th>语气</th><th>观感</th></tr>
- *   <tr><td>{@link Tier#CALM}</td><td>0 ~ {@value #TIER_CALM_MAX}</td>
- *       <td><b>神性 / 平静</b>：祷告、圣光、赦罪、安抚（真正的圣女腔）</td>
- *       <td>泛光白 + 加粗（神圣）</td></tr>
- *   <tr><td>{@link Tier#STRAINED}</td><td>{@value #TIER_CALM_MAX} ~ {@value #TIER_ANGRY_MIN}</td>
- *       <td><b>疲惫 / 怨气</b>：加班、值班、扣工资（牛马但还没炸）</td>
- *       <td>暗红 + 颤抖</td></tr>
- *   <tr><td>{@link Tier#FRENZY}</td><td>≥ {@value #TIER_ANGRY_MIN}</td>
- *       <td><b>攻击性 / 班味拉满</b>：骂人、催命、催班、灭绝人性（狂躁牧师）</td>
- *       <td>渐变红 + 颤抖 + 加粗（暴怒）</td></tr>
- * </table>
- * 三层各有一套独立词库 ⇒ "层数越低越神性、越高越有攻击性"是**词库级**的差异，
- * 不只是换个颜色。词库缺失的时刻（如施法）走 {@link #tierLexicon} 的兜底链。
- *
- * <h2>外观（表达语气）</h2>
- * <ul>
- *   <li><b>愤怒</b>（受击 / 濒死）⇒ **渐变红 + 颤抖 + 加粗**，字越往右越暗、整排发抖；</li>
- *   <li><b>神性</b>（施法 / 登场）⇒ **泛光白 + 加粗**，拉满亮度的粗体白字；</li>
- *   <li>空闲 ⇒ 克制的暗红（不抢戏），同样加粗以便读清。</li>
- * </ul>
- *
- * <h2>风格：米塔风格 / 字体滚地</h2>
- * **所有时刻、所有档位统一**走 {@link TextUtil.Style#MITA_SCROLL}（移植自数据包 V26.2 的
- * {@code operation/drop}）—— 「**生成时是正常文本，消失时才滚地**」：
- * 字先**原地**正常显示（出现 + 停留），到该消失的时候才落到地面 → 触地**反弹** →
- * 摩擦**滚停** → **躺倒**（俯仰 −88°）在地上 → **淡出**。
- * 差异只在**颜色 / 颤抖 / 加粗 / 语速**上表达：
- * <ul>
- *   <li>施法 ⇒ 泛光白 + 颤抖 + 加粗；</li>
- *   <li>受击 / 濒死 ⇒ 渐变红 + 颤抖 + 加粗；</li>
- *   <li>空闲（平静档）⇒ 月白 + 加粗、不颤抖；</li>
- *   <li>空闲（怨气 / 狂暴档）⇒ 暗红 / 猩红 + 颤抖 + 加粗。</li>
- * </ul>
- * 每次施法随机**连说 1~3 句**，间隔约 0.2 秒。
- */
+/** 「马提娜」的悬浮文本台词库，按当前狂暴层数在平静、怨气与狂暴三档词库间切换，全时刻统一使用 {@link TextUtil.Style#MITA_SCROLL} 风格。 */
 public class MatinaFloatingTextComponent extends FloatingTextComponent {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "matina_floating_text";
 
-    /** 施法落地砸字的下落起始高度（格）：越高掉得越久、砸得越有分量。（★ 当前风格不使用） */
     private static final double CAST_FALL_HEIGHT = 7d;
 
-    /** 情绪高点（受击 / 濒死 / 击杀 / 登场）的砸字高度（格）：略低于施法，够看出"摔"即可。（★ 当前风格不使用） */
     private static final double EMOTE_FALL_HEIGHT = 4.5d;
 
-    /**
-     * 空闲 + 愤怒档的砸字高度（格）：比情绪高点更矮 ——
-     * 闲话是"烦得把话甩出来"，不是"砸下来"，矮即短促。（★ 当前风格不使用）
-     */
     private static final double IDLE_SMASH_FALL_HEIGHT = 3.5d;
 
-    /**
-     * 空闲 + 平静档的砸字高度（格）：最矮最轻 —— 神性不是"摔"，是"缓缓降临"。
-     * （★ 当前风格不使用）
-     */
     private static final double CALM_SMASH_FALL_HEIGHT = 2.5d;
 
-    /** ★ 空闲 + 平静档的语速：砸地但从容（< 愤怒档 110，> 能看清的底线）。 */
     private static final int CALM_SMASH_SPEED = 90;
 
-    // ───────── ★ 语气分档阈值 ─────────
+    // ===== 档位阈值与配色 =====
 
-    /** 低于等于该层数 ⇒ {@link Tier#CALM}（神性 / 平静）。 */
     public static final int TIER_CALM_MAX = 9;
 
-    /** 高于等于该层数 ⇒ {@link Tier#FRENZY}（攻击性 / 班味拉满）。 */
     public static final int TIER_ANGRY_MIN = 30;
 
-    /** ★ 愤怒色：亮红（渐变起点）。 */
     private static final int ANGRY_RED = 0xFF3A20;
 
-    /** ★ 神性色：泛光白。 */
     private static final int HOLY_WHITE = 0xFFFFFF;
 
-    /** ★ 空闲色：低饱和暗红（不抢戏）。 */
     private static final int MUTTER_RED = 0xC06050;
 
-    /** ★ 平静档的闲话色：柔和的月白（不用纯白，免得和施法抢）。 */
     private static final int CALM_PALE = 0xE8E4FF;
 
-    /** ★ 狂暴档的闲话色：刺眼的猩红。 */
     private static final int FRENZY_RED = 0xFF2010;
 
-    /** ★ 狂暴值组件（读层数用；装配期可能缺 ⇒ 读口要判空）。 */
     private MatinaKuangPassive kuang;
 
-    /** 三档词库（不可变纯数据，构造期各建一次；层数只决定"用哪一本"）。 */
     private final TextUtil.Lexicon calmLexicon = buildCalmLexicon();
     private final TextUtil.Lexicon strainedLexicon = buildStrainedLexicon();
     private final TextUtil.Lexicon frenzyLexicon = buildFrenzyLexicon();
@@ -122,27 +50,19 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         super(id, services, specification);
     }
 
-    // ───────── 生命周期：取狂暴组件 + 备好三档词库 ─────────
+    // ===== 生命周期与档位查询 =====
 
-    /**
-     * {@code start()}：取狂暴值组件（可选依赖），并把三档词库各建一份。
-     *
-     * <p>★ 依赖只在 {@code start()} 取（工程铁律）；{@link MatinaKuangPassive} 是
-     * <b>可选</b>依赖（没它照样能说话，只是全部按"平静档"处理），
-     * 所以这里用 {@link #getComponent(Class)} 而不是 {@code requires(...)}。
-     */
     @Override
     public void start() {
         super.start();
         this.kuang = getComponent(MatinaKuangPassive.class);
     }
 
-    /** 当前狂暴层数（取不到组件 ⇒ 0 ⇒ 走平静档，语义上"还没被班味污染"）。 */
     public int kuang() {
         return kuang == null ? 0 : kuang.kuang();
     }
 
-    /** 当前语气档位（**纯函数** ⇒ 可离线穷举单测）。 */
+    /** 按狂暴层数返回对应的语气档位。 */
     public static Tier tierOf(int kuang) {
         if (kuang >= TIER_ANGRY_MIN) {
             return Tier.FRENZY;
@@ -153,34 +73,20 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         return Tier.CALM;
     }
 
-    /** 当前档位。 */
     public Tier tier() {
         return tierOf(kuang());
     }
 
-    /** ★ 语气档位：层数越高越有攻击性 / 班味，越低越有神性 / 平静。 */
+    /** 语气档位，层数越高攻击性越强。 */
     public enum Tier {
-        /** 神性 / 平静（层数 ≤ {@value MatinaFloatingTextComponent#TIER_CALM_MAX}）。 */
         CALM,
-        /** 疲惫 / 怨气（夹在中间）。 */
         STRAINED,
-        /** 攻击性 / 班味拉满（层数 ≥ {@value MatinaFloatingTextComponent#TIER_ANGRY_MIN}）。 */
         FRENZY
     }
 
-    // ───────── 词库：按档位取 ─────────
+    // ===== 三档词库 =====
 
-    /**
-     * 当前档位的词库（含兜底链）：
-     * <ol>
-     *   <li>{@link Tier#FRENZY} ⇒ 狂暴词库 → 怨气词库 → 平静词库；</li>
-     *   <li>{@link Tier#STRAINED} ⇒ 怨气词库 → 狂暴词库 → 平静词库；</li>
-     *   <li>{@link Tier#CALM} ⇒ 平静词库 → 怨气词库 → 狂暴词库。</li>
-     * </ol>
-     * 兜底链保证任何一层在某时刻缺词时都能借到别的档（不会"哑巴"）。
-     *
-     * <p>三本词库都是**不可变纯数据**⇒ 在构造期建一次，之后只做"选哪一本"。
-     */
+    /** 按当前档位返回词库，缺词时依次向相邻档位兜底。 */
     private TextUtil.Lexicon tierLexicon() {
         return switch (tier()) {
             case FRENZY -> frenzyLexicon.withFallbackFrom(
@@ -192,33 +98,19 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         };
     }
 
-    /**
-     * ★ **按档位取词库**（覆写基类钩子）。
-     *
-     * <p>基类在 {@code start()} 里调 {@link #lexicon()} 一次并缓存；本实现覆写
-     * {@code lexiconNow()} ⇒ **每次说话都现算一次档位**，层数一变台词立刻跟着变
-     * （缓存那份永远停在启动瞬间 ⇒ 这正是必须覆写的原因）。
-     */
+    /** 每次发言实时按当前狂暴层数选取词库。 */
     @Override
     protected TextUtil.Lexicon lexiconNow() {
         return tierLexicon();
     }
 
-    /**
-     * 基类 {@code start()} 期间会调一次本方法做缓存 ⇒ 返回"三档合并的兜底视图"，
-     * 保证即便 {@link MatinaKuangPassive} 还没取到（层数按 0 算）也不会没词。
-     */
+    /** 返回三档合并的兜底词库供基类初始化缓存。 */
     @Override
     protected TextUtil.Lexicon lexicon() {
         return tierLexicon();
     }
 
-    // ───────── 词库内容：三档各一本 ─────────
-
-    /**
-     * ★ **平静档词库**（狂暴 ≤ {@value #TIER_CALM_MAX}）：真正的圣女 ——
-     * 祷告、圣光、赦罪、安抚，平和不带刺。
-     */
+    /** 平静档词库（狂暴层数不高于 {@value #TIER_CALM_MAX}）。 */
     private static TextUtil.Lexicon buildCalmLexicon() {
         return lexiconOf(
                 MOMENT_SPAWN, new String[]{
@@ -258,10 +150,7 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         );
     }
 
-    /**
-     * ★ **怨气档词库**（层数夹在中间）：牛马疲惫 —— 阴阳怪气、抱怨排班与工资，
-     * 还端着圣女的架子，但话里已经开始带刺。
-     */
+    /** 怨气档词库（狂暴层数居中）。 */
     private static TextUtil.Lexicon buildStrainedLexicon() {
         return lexiconOf(
                 MOMENT_SPAWN, new String[]{
@@ -299,10 +188,7 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         );
     }
 
-    /**
-     * ★ **狂暴档词库**（≥ {@value #TIER_ANGRY_MIN} 层）：班味与攻击性彻底压过神性 ——
-     * 骂人、催命、以"加班 / 考核 / 排班"为刑具，是真正的狂躁牧师。
-     */
+    /** 狂暴档词库（狂暴层数不低于 {@value #TIER_ANGRY_MIN}）。 */
     private static TextUtil.Lexicon buildFrenzyLexicon() {
         return lexiconOf(
                 MOMENT_SPAWN, new String[]{
@@ -348,46 +234,21 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         );
     }
 
-    // ───────── 风格 / 外观 / 节奏 ─────────
+    // ===== 风格与外观 =====
 
-    /**
-     * ★ **风格分配（全时刻、全档位统一走"米塔风格 / 字体滚地"）**：
-     * <ul>
-     *   <li><b>施法 / 受击 / 濒死 / 击杀 / 登场 / 空闲</b> ⇒ 全部
-     *       {@link TextUtil.Style#MITA_SCROLL} —— 字被**抛出去**、重力下坠、触地**反弹**、
-     *       摩擦**滚停**、**躺倒**在地上、停留片刻后**淡出**（移植自数据包 V26.2 的
-     *       {@code operation/drop}）。</li>
-     * </ul>
-     *
-     * <p>语气差异**只由外观 / 抛出高度 / 语速**表达（见 {@link #lookFor}）：
-     * 颜色、是否颤抖、砸得多高、说得多快 —— 而不是换一种出现方式。
-     *
-     * <p>★ 滚地会**逐字查方块**（N 次方块查询）⇒ 空闲字的节流间隔是
-     * {@code IDLE_INTERVAL_TICKS} 刻（约 2~4 秒一次）⇒ 这点查询量可以忽略；
-     * 但**绝不能**把它挂到每刻都吐的通道上。
-     */
+    /** 全时刻与全档位统一使用米塔滚地风格，语气差异由颜色、颤抖、加粗与语速表达。 */
     @Override
     protected TextUtil.Style styleFor(String moment) {
-        // ★ 全时刻、全档位统一米塔滚地（语气靠 lookFor / groundOffsetFor / speedFor 表达）
         return TextUtil.STYLE_MITA_SCROLL;
     }
 
-    /**
-     * ★ **外观（表达语气）**—— 色调由**时刻**与**狂暴档位**共同决定：
-     * <ul>
-     *   <li>施法 / 登场 ⇒ **泛光白 + 加粗**（神性）；狂暴档时改为猩红泛光（神性被班味吞掉）；</li>
-     *   <li>受击 / 濒死 ⇒ **渐变红 + 颤抖 + 加粗**（愤怒"抖动字体"，同样走滚地）；</li>
-     *   <li>击杀 ⇒ 泛光红 + 渐变 + 加粗（神圣的判决）；</li>
-     *   <li>空闲 ⇒ 按档位：平静 = 月白，怨气 = 暗红，狂暴 = 猩红刺眼 —— 都加粗。</li>
-     * </ul>
-     */
+    /** 按时刻与狂暴档位决定字体配色、颤抖与加粗外观。 */
     @Override
     protected TextUtil.Look lookFor(String moment) {
         String key = moment == null ? "" : moment;
         Tier tier = tier();
         switch (key) {
             case MOMENT_CAST:
-                // 神性白 + 颤抖 + 加粗（"气得发抖地甩出去"）；狂暴档 = 猩红
                 return (tier == Tier.FRENZY ? TextUtil.Look.glowOf(FRENZY_RED)
                         : TextUtil.Look.glowOf(HOLY_WHITE))
                         .withTremble().withBold();
@@ -396,12 +257,10 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
                         : TextUtil.Look.glowOf(HOLY_WHITE)).withBold();
             case MOMENT_HURT:
             case MOMENT_LOW_HP:
-                // ★ 愤怒：渐变红 + 颤抖 + 加粗（"改得更加明显点"）
                 return TextUtil.Look.gradientOf(ANGRY_RED).withTremble().withBold();
             case MOMENT_KILL:
                 return TextUtil.Look.glowOf(ANGRY_RED).withGradient().withBold();
             default:
-                // 空闲：按档位换色，统一加粗
                 return switch (tier) {
                     case CALM -> TextUtil.Look.colored(CALM_PALE).withBold();
                     case STRAINED -> TextUtil.Look.colored(MUTTER_RED).withTremble().withBold();
@@ -410,21 +269,7 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
         }
     }
 
-    /**
-     * ★ **起落高度**（{@link TextUtil.Style#GROUND_SMASH} 的"从多高开始掉"）。
-     *
-     * <p>⚠ **当前风格是米塔滚地**（{@link TextUtil.Style#MITA_SCROLL}）—— 那个风格
-     * **生成时在原地正常显示、消失时才从基准点落到地面** ⇒ **不使用本方法的返回值**
-     * （下落距离由地面高度决定，不由这里调）。
-     * 这几个值保留是为了"切回砸地风格时立刻生效"，改外观时别误以为它们在起作用。
-     *
-     * <ul>
-     *   <li>施法 ⇒ {@value #CAST_FALL_HEIGHT} 格（最高最重，"圣光砸下来"）；</li>
-     *   <li>受击 / 濒死 / 击杀 / 登场 ⇒ {@value #EMOTE_FALL_HEIGHT} 格（略低）；</li>
-     *   <li>空闲 + 怨气 / 狂暴档 ⇒ {@value #IDLE_SMASH_FALL_HEIGHT} 格（矮，"甩"）；</li>
-     *   <li>空闲 + 平静档 ⇒ {@value #CALM_SMASH_FALL_HEIGHT} 格（最矮最轻，"缓缓降临"）。</li>
-     * </ul>
-     */
+    /** 为砸地风格保留的各时刻下落高度配置，当前米塔滚地风格不使用该返回值。 */
     @Override
     protected double groundOffsetFor(String moment) {
         String key = moment == null ? "" : moment;
@@ -438,12 +283,10 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
             case MOMENT_SPAWN:
                 return EMOTE_FALL_HEIGHT;
             default:
-                // ★ 空闲：所有档位都滚地 ⇒ 各自给抛出高度（平静档最矮，像"轻轻落下"）
                 return tier() == Tier.CALM ? CALM_SMASH_FALL_HEIGHT : IDLE_SMASH_FALL_HEIGHT;
         }
     }
 
-    /** 施法语速快一点（字飞得利落）；情绪高点同样偏快。 */
     @Override
     protected int speedFor(String moment) {
         String key = moment == null ? "" : moment;
@@ -455,12 +298,10 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
             case MOMENT_KILL:
                 return 115;
             default:
-                // ★ 空闲：愤怒档"甩"得快；平静档慢一些（神性的从容）
                 return tier() == Tier.CALM ? CALM_SMASH_SPEED : 110;
         }
     }
 
-    /** 施法期间连说 1~3 句，句间隔约 0.35 秒。 */
     @Override
     protected int castBurstMin() {
         return 1;
@@ -473,15 +314,10 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
 
     @Override
     protected int castBurstGapTicks() {
-        return 7; // 0.35 秒
+        return 7; 
     }
 
-    /**
-     * 马提娜版描述符：声明依赖 {@link VitalsComponent}（击杀订阅与受伤扇出都走它）。
-     *
-     * <p>★ {@link MatinaKuangPassive} 是**可选**依赖（用 {@code getComponent} 取，
-     * 不进 {@code requires}）—— 少了它只会"永远按平静档说话"，不该让整个角色装配失败。
-     */
+    /** 组件描述符，仅强依赖 {@link VitalsComponent}，狂暴被动按可选读取。 */
     public static final class Specification extends FloatingTextComponent.Specification<MatinaFloatingTextComponent> {
 
         public Specification() {

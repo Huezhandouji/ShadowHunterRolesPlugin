@@ -15,36 +15,17 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 全员语音台词的**内容闸门**（2026-10-31 需求：给所有角色加入对应语音表现内容，
- * 要求惊艳、符合设定 —— 影都：巨大怪物，少有人性，却要有人性；猎影人：复杂背景下的反英雄）。
- *
- * <h2>判据（结构 + 世界观口径）</h2>
- * <ul>
- *   <li>四个补齐角色各有一套完整台词：登场 / 空闲 / 受击 / 濒死 / 击杀 / 死亡；</li>
- *   <li>每条台词非空、去空白后非空、长度 ≤ {@link TextUtil#MAX_CHARS}（悬浮文本单段上限）；</li>
- *   <li>同一角色内不得重复台词（"惊艳"首先不能复读）；</li>
- *   <li>台词量达标（每角色 ≥ {@value #MIN_LINES_PER_ROLE} 句）；</li>
- *   <li><b>影都口径</b>：hunter / sinThorn 必须带"人性残片"（灯 / 名字 / 疼 / 记忆 等词至少出现一处），
- *       否则"巨大怪物"就只剩怪物、没有"却要有人性"；</li>
- *   <li><b>猎影人口径</b>：lin / tek 必须带"代价 / 账 / 证词 / 真理"一类反英雄关键词；</li>
- *   <li>四个角色按阵营选对语气开关（SHADOW ⇒ {@code shadowTone=true}；HUNTER ⇒ {@code false}）。</li>
- * </ul>
- */
+/** 校验剧本化语音台词 {@link VoiceScripts} 的六类时刻覆盖、字数上限、去重、阵营语气与世界观关键词约束。 */
 public class VoiceScriptsTest {
 
-    /** 每个角色至少这么多句（六类时刻合计）。 */
     private static final int MIN_LINES_PER_ROLE = 14;
 
-    /** 影都台词的"人性残片"关键词。 */
     private static final List<String> HUMAN_FRAGMENTS =
             List.of("灯", "名字", "疼", "记得", "想起", "眨眼", "叫");
 
-    /** 猎影人台词的"反英雄"关键词。 */
     private static final List<String> ANTI_HERO_WORDS =
             List.of("账", "证", "枪", "真理", "册", "案", "血", "灯");
 
-    /** 六类基础时刻都必须有台词。 */
     private static final List<String> REQUIRED_MOMENTS = List.of(
             FloatingTextComponent.MOMENT_SPAWN,
             FloatingTextComponent.MOMENT_IDLE,
@@ -53,7 +34,7 @@ public class VoiceScriptsTest {
             FloatingTextComponent.MOMENT_KILL,
             ScriptedVoiceComponent.MOMENT_DEATH);
 
-    /** 四个补齐角色的 id（与 {@link VoiceScripts#SCRIPTED_ROLE_IDS} 一致）。 */
+    /** 四个剧本化语音角色 id 与 {@link VoiceScripts#SCRIPTED_ROLE_IDS} 一致。 */
     @Test
     public void scriptedRoleIdsAreTheFourMissingRoles() {
         assertEquals(List.of("lin", "tek", "hunter", "sinThorn"), VoiceScripts.SCRIPTED_ROLE_IDS);
@@ -62,7 +43,7 @@ public class VoiceScriptsTest {
         }
     }
 
-    /** 每个补齐角色：六类时刻齐全、台词非空且不超长、同角色不重复、总量达标。 */
+    /** 每个角色六类时刻齐全、台词非空不超长、无重复且总量达标。 */
     @Test
     public void everyScriptHasCompleteNonRepeatingMoments() {
         for (String roleId : VoiceScripts.SCRIPTED_ROLE_IDS) {
@@ -95,7 +76,7 @@ public class VoiceScriptsTest {
         }
     }
 
-    /** 影都角色（hunter / sinThorn）必须保留"人性残片"，猎影人（lin / tek）必须带反英雄关键词。 */
+    /** 影都角色台词包含人性残片关键词，猎影人角色台词包含反英雄关键词。 */
     @Test
     public void factionToneIsVisibleInTheLines() {
         assertFactionTone("hunter", true, HUMAN_FRAGMENTS);

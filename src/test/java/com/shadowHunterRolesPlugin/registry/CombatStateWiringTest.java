@@ -14,17 +14,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * **战斗状态框架的装配闸门**（2026-10-31 需求：修改进入战斗 / 脱离战斗的框架）。
- *
- * <p>本测试钉住两件事：
- * <ol>
- *   <li>注册表里的<b>每一个</b>角色都恰好挂了内建 {@code combatState} 组件
- *       （漏挂不会让任何角色装配失败 ⇒ 只能靠本测试变红）；</li>
- *   <li>旧的 {@code autoRecoverSanTEPassive} 已从内建段<b>退场</b>（由 combatState 接管脱战恢复）——
- *       防止以后有人"顺手加回来"导致双重恢复。</li>
- * </ol>
- */
+/** 校验注册表中每个角色都装配了内建战斗状态组件且未残留旧自动恢复组件。 */
 public class CombatStateWiringTest {
 
     @BeforeClass
@@ -36,7 +26,7 @@ public class CombatStateWiringTest {
         return new RoleLoader(Logger.getLogger("CombatStateWiringTest"));
     }
 
-    /** 每个角色都有且只有一个 combatState，且不再有旧自动恢复组件。 */
+    /** 每个角色恰好挂载一个 {@code combatState} 组件。 */
     @Test
     public void everyRoleGetsCombatStateAndLegacyAutoRecoverIsGone() {
         Set<String> checked = new LinkedHashSet<>();

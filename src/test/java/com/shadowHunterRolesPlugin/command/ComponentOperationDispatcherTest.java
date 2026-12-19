@@ -12,29 +12,13 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 组件操作面 · 指令面的离线单测 —— 只测派发器里那条纯函数
- * {@link ComponentOperationDispatcher#resolve(List, String)}（定位 + `#index` 解析 + 回绝分类）。
- *
- * <p>判据：命中 0 份 ⇒ 回绝并列出可用 id；多份且无 `#index` ⇒ 回绝并要求 index（设计定案 §4④）
- * · 两类回绝（§6.3/§6.4）· `#index` 写在 id 字符串里（§7.4 ②）· **0 基**（用户裁定）。
- *
- * <p>能离线跑的原因：`resolve` 是静态纯函数（只吃一份组件列表，不碰 Bukkit、不读注册表、
- * 无副作用），因此用桩件就能驱动（与 `CapabilityDispatchTest` / `ComponentOperationDispatchTest`
- * 同一做法）。
- *
- * <p>判据边界（如实申报）：本类不覆盖派发器的 Bukkit 面 —— 名称→在线玩家（{@code Bukkit.getPlayerExact}）、
- * 主线程判定、`CommandAccess` 门禁、审计日志、以及真的调用 `RoleAPI.executeComponentOperation`
- * （需要活实例）⇒ 这些属运行级，本件不覆盖。
- */
+/** 校验 {@link ComponentOperationDispatcher#resolve(List, String)} 的组件定位、0 基下标消歧与拒绝分类。 */
 public class ComponentOperationDispatcherTest {
 
-    /** 空服务集桩。 */
     private static ComponentServicesPort inertServices() {
         return new ComponentServicesPort(null, null, null);
     }
 
-    /** 普通桩件（定位只看 id，不需要任何能力面）。 */
     private static final class Stub extends RoleComponent {
         Stub(String id) {
             super(id, inertServices());
@@ -45,9 +29,9 @@ public class ComponentOperationDispatcherTest {
         return java.util.Arrays.stream(ids).map(Stub::new).map(RoleComponent.class::cast).toList();
     }
 
-    // ───────── ① 唯一定位成功 ─────────
+    // ===== 唯一定位 =====
 
-    /** 单份 + 不给下标 ⇒ {@code OK}，且目标是那一份。 */
+    /** 单份组件未给下标时返回 {@code OK} 并命中该组件。 */
     @Test
     public void singleMatchWithoutIndexIsOk() {
         List<RoleComponent> list = components("energy", "sanTE");
@@ -59,7 +43,7 @@ public class ComponentOperationDispatcherTest {
         assertEquals("可用 id 按首次出现顺序去重", List.of("energy", "sanTE"), r.availableIds());
     }
 
-    /** 单份 + 显式 `#0` ⇒ 合法（0 基）。 */
+    /** 单份组件显式指定 {@code #0} 时合法命中。 */
     @Test
     public void singleMatchWithExplicitZeroIndexIsOk() {
         List<RoleComponent> list = components("energy");
@@ -69,9 +53,9 @@ public class ComponentOperationDispatcherTest {
         assertEquals("0 基下标", Integer.valueOf(0), r.index());
     }
 
-    // ───────── ② 回绝：id 不存在 / 多份歧义 / 下标不合法 ─────────
+    // ===== 拒绝分类 =====
 
-    /** 命中 0 份 ⇒ {@code NO_SUCH_ID}，并带上可用 id 列表（§6.3）。 */
+    /** 命中 0 份时返回 {@code NO_SUCH_ID} 并附带可用组件 id 列表。 */
     @Test
     public void unknownIdIsRefusedWithAvailableIds() {
         ComponentOperationDispatcher.Resolution r =
@@ -81,7 +65,7 @@ public class ComponentOperationDispatcherTest {
         assertEquals("列出可用 id", List.of("energy", "sanTE"), r.availableIds());
     }
 
-    /** 空 id（如 `"#0"`）⇒ 也按未知 id 回绝（语法不合法，不得当成"任意组件"）。 */
+    /** 空 id 或仅含 {@code #0} 时按未知 id 拒绝。 */
     @Test
     public void emptyIdIsRefused() {
         ComponentOperationDispatcher.Resolution r = ComponentOperationDispatcher.resolve(components("energy"), "#0");
@@ -89,7 +73,7 @@ public class ComponentOperationDispatcherTest {
         assertTrue("可用 id 仍被列出", r.availableIds().contains("energy"));
     }
 
-    /** 同 id 多份且未给下标 ⇒ {@code AMBIGUOUS}：绝不静默取第一份（§6.4）。 */
+    /** 同 id 多份且未给下标时返回 {@code AMBIGUOUS}。 */
     @Test
     public void duplicateIdWithoutIndexIsAmbiguous() {
         ComponentOperationDispatcher.Resolution r =
@@ -99,7 +83,7 @@ public class ComponentOperationDispatcherTest {
         assertEquals("命中份数（供 0 基提示）", 2, r.matches());
     }
 
-    /** 同 id 多份 + 显式 0 基下标 ⇒ 精确定位（`#0` / `#1` 各指一份）。 */
+    /** 同 id 多份并指定 0 基下标时精确定位到对应实例。 */
     @Test
     public void indexDisambiguatesDuplicates() {
         List<RoleComponent> list = components("dup", "dup", "energy");
@@ -111,7 +95,7 @@ public class ComponentOperationDispatcherTest {
         assertSame("0 基 = 第二份", list.get(1), second.target());
     }
 
-    /** 下标非数字 / 为负 / 越界 ⇒ {@code BAD_INDEX}（回绝，不得静默夹取）。 */
+    /** 下标非数字、为负或越界时返回 {@code BAD_INDEX}。 */
     @Test
     public void malformedIndexIsRefused() {
         List<RoleComponent> list = components("energy");
@@ -122,7 +106,7 @@ public class ComponentOperationDispatcherTest {
         }
     }
 
-    /** 分隔符口径：最后一个 `#` 为分隔符（`a#b` 里的 `#` 不参与 id）。 */
+    /** 以最后一个 {@code #} 作为下标分隔符。 */
     @Test
     public void lastHashIsTheSeparator() {
         ComponentOperationDispatcher.Resolution r =
@@ -131,7 +115,7 @@ public class ComponentOperationDispatcherTest {
         assertEquals("id 取最后一个 # 之前的部分", "energy#0", r.id());
     }
 
-    /** 可用 id 列表：去重且保持首次出现顺序（供回绝文案与 Tab 补全共用）。 */
+    /** 可用 id 列表去重并保持首次出现顺序。 */
     @Test
     public void availableIdsAreDeduplicatedInOrder() {
         assertEquals(List.of("a", "b"), ComponentOperationDispatcher.availableIds(components("a", "b", "a")));

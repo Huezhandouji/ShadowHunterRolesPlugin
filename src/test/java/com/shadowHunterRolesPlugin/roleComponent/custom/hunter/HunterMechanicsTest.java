@@ -20,49 +20,18 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「猎手」的离线判据：**纯函数 + 进化档位换算 + 装配注册**。
- *
- * <h2>为什么这些能离线测</h2>
- * 本工程的口径是"需要真实 {@code Player} 的分支必须如实申报、不硬测"。猎手的战斗逻辑
- * （粒子 / 索敌 / 位移 / 拉回 / 隐身）全部需要活玩家，因此本测试**只钉住三块纯逻辑**：
- * <ol>
- *   <li><b>闭区间随机整数</b>（{@link HunterGrudgeMainWeapon#rollInclusive}）—— 需求写的是
- *       "6 到 10"，两端都含，与 {@code Random#nextInt(bound)} 的半开区间必须区分开；</li>
- *   <li><b>两个几何 / 阈值判据</b>（{@link HunterPullSkill#insideThrustCorridor}、
- *       {@link HunterPullSkill#pullEscaped}、{@link HunterPreyPassive#withinMarkRange}）
- *       —— 这类"写错了也照跑、只是永远打不中 / 永远不脱控"的判据最值得钉；</li>
- *   <li><b>进化档位 ⇒ 生效值</b>（{@link HunterEvolutionPassive}）—— 档位换算不碰 Bukkit，
- *       用一个"服务集为空的实例"即可穷举（{@code getCurrentEvolutionLevel()} 只读字段）。</li>
- * </ol>
- *
- * <h2>KeyFactory 桩（必须）</h2>
- * {@link HunterGrudgeMainWeapon} 有 {@code static final NamespacedKey ATTACK_SPEED_KEY =
- * KeyFactory.Registry.of(...)} —— **类加载时求值**，而离线 JVM 里没人 install 过 ⇒
- * 会抛 {@code ExceptionInInitializerError}，且 ★ JVM 会**缓存这次失败**，
- * 之后任何触碰该类的代码一律 {@code NoClassDefFoundError}（"谁先碰到谁毒化整个 JVM"）。
- * 因此本类自带一个幂等的最小桩（照 {@code registry/RoleAssemblyTest} 的既有写法）。
- */
+/** 校验「猎手」的闭区间随机伤害、标记范围、穿刺长廊、拉回控制、进化五档换算与装配注册。 */
 public class HunterMechanicsTest {
 
-    /**
-     * 装 {@code KeyFactory} 最小桩：幂等，谁先跑都一样（写法幂等 ⇒ 与测试执行顺序无关）。
-     * <p>这是**全局静态副作用**（如实申报），但它是本工程离线测任何"带静态键的组件类"的前提。
-     */
+    /** 离线测试前安装最小 {@code KeyFactory} 桩。 */
     @BeforeClass
     public static void installKeyFactoryStub() {
         KeyFactory.Registry.install(key -> new NamespacedKey("shadowhunterroles", key));
     }
 
-    // ───────── ① 闭区间随机整数 ─────────
+    // ===== 闭区间随机伤害 =====
 
-    /**
-     * 遗愤的两条随机伤害都必须**两端都含**：物理 {@value HunterGrudgeMainWeapon#PHYSICAL_DAMAGE_MIN}~
-     * {@value HunterGrudgeMainWeapon#PHYSICAL_DAMAGE_MAX}、SanTE
-     * {@value HunterGrudgeMainWeapon#SANTE_DAMAGE_MIN}~{@value HunterGrudgeMainWeapon#SANTE_DAMAGE_MAX}。
-     * <p>穷举 20000 次抽样的极值：**最小必须恰好等于下界、最大必须恰好等于上界**
-     * （只判"落在区间内"是弱断言 —— 半开区间实现也会通过，但它永远抽不到上界）。
-     */
+    /** 物理与特殊值随机伤害在多次抽样下可取到闭区间上下界。 */
     @Test
     public void physicalAndSanteRollsIncludeBothBounds() {
         Random random = new Random(20261002L);
@@ -92,7 +61,7 @@ public class HunterMechanicsTest {
                 HunterGrudgeMainWeapon.SANTE_DAMAGE_MAX, santeMax);
     }
 
-    /** 退化与非法入参：{@code max == min} 恒定回该值；{@code max < min} 与 {@code null} 回下界（不抛）。 */
+    /** 随机区间退化或非法入参时返回下界且不抛异常。 */
     @Test
     public void rollInclusiveDegeneratesSafely() {
         Random random = new Random(7L);
@@ -102,9 +71,9 @@ public class HunterMechanicsTest {
         assertEquals("随机源为 null 时回下界", 9, HunterGrudgeMainWeapon.rollInclusive(null, 9, 3));
     }
 
-    // ───────── ② 标记范围 ─────────
+    // ===== 标记范围 =====
 
-    /** "30 格内"含 30、含 0；超出与负数一律不算。 */
+    /** 30 格标记范围包含边界 0 与 30，排除负数与超距目标。 */
     @Test
     public void markRangeBoundariesAreInclusive() {
         assertTrue("贴身（0 格）也算在范围内", HunterPreyPassive.withinMarkRange(0d));
@@ -114,9 +83,9 @@ public class HunterMechanicsTest {
         assertFalse("负距离不合法", HunterPreyPassive.withinMarkRange(-1d));
     }
 
-    // ───────── ③ 前方长廊（穿刺命中）─────────
+    // ===== 前方穿刺长廊 =====
 
-    /** 正前方、同高度、5 格 ⇒ 命中。 */
+    /** 正前方同高 5 格目标命中。 */
     @Test
     public void thrustCorridorAcceptsStraightAhead() {
         assertTrue("正前方 5 格、同高度必须命中",
@@ -125,7 +94,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.insideThrustCorridor(0.5d, 0d, 0d, 1d, 0d));
     }
 
-    /** 射程：前向必须 ≥ 0 且 ≤ 12 —— 背后与超程都要刷掉。 */
+    /** 前向射程限制在 0 到 12 格，排除背后与超程目标。 */
     @Test
     public void thrustCorridorRejectsBehindAndBeyondRange() {
         assertFalse("背后（前向为负）不该命中",
@@ -136,7 +105,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.insideThrustCorridor(12.01d, 0d, 0d, 1d, 0d));
     }
 
-    /** 侧向容差 1.6：1.59 命中、1.61 刷掉。 */
+    /** 侧向容差 1.6 格边界判定准确。 */
     @Test
     public void thrustCorridorRejectsSidewaysTargets() {
         assertTrue("侧向 1.59 在容差内",
@@ -145,7 +114,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.insideThrustCorridor(5d, 1.61d, 0d, 1d, 0d));
     }
 
-    /** 高差容差 2.5：2.49 命中、2.51 刷掉。 */
+    /** 脚底高差容差 2.5 格边界判定准确。 */
     @Test
     public void thrustCorridorRejectsVerticalMismatch() {
         assertTrue("高差 2.49 在容差内",
@@ -154,21 +123,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.insideThrustCorridor(5d, 0d, 2.51d, 1d, 0d));
     }
 
-    /**
-     * ★ **回归判据：竖直分量不得污染侧向**（把工程踩过的那类错误写法钉死）。
-     *
-     * <p>工程教训 §20：旧实现把"眼睛 − 脚底"的三维向量差当侧向偏离用，
-     * 而眼睛比脚底高约 **1.62 格** ⇒ 阈值 1.3 / 1.6 一律被这 1.62 吃掉，
-     * **站在平地上的敌人永远打不中**（且无任何报错）。
-     *
-     * <p>本测试同时断言两件事：
-     * <ol>
-     *   <li>长廊判据对 {@code dy = 1.62} 的**同列正前方**目标仍然命中
-     *       （侧向 = 水平叉积 = 0，竖直分量进不去）；</li>
-     *   <li>那个"错误写法"在此输入下确实会拒绝（{@code 1.62 > 1.6}）——
-     *       因此若有人把长廊改回"三维向量差"，本测试红。</li>
-     * </ol>
-     */
+    /** 竖直分量不参与水平侧向偏移计算，避免平地正前方敌人误判超限。 */
     @Test
     public void verticalComponentMustNotLeakIntoLateral() {
         double dx = 5d;
@@ -181,7 +136,6 @@ public class HunterMechanicsTest {
                         + "侧向用水平叉积，竖直分量天然不参与",
                 HunterPullSkill.insideThrustCorridor(dx, dz, eyeMinusFeet, axisX, axisZ));
 
-        //错误写法（回归对照）：把三维向量差减去沿轴投影后的模长当"侧向距离"
         double along = dx * axisX + dz * axisZ;
         double lateralWrong = Math.sqrt(
                 Math.pow(dx - along * axisX, 2)
@@ -191,9 +145,9 @@ public class HunterMechanicsTest {
                 lateralWrong > HunterPullSkill.THRUST_LATERAL);
     }
 
-    // ───────── ④ 拉回脱离判据 ─────────
+    // ===== 拉回控制 =====
 
-    /** 阈值内不算脱离；恰好等于阈值不算；超过才算 —— 且阈值非法时一律不放走。 */
+    /** 拉回距离超过阈值才判定脱离，非法阈值不放行。 */
     @Test
     public void pullEscapeUsesStrictlyGreaterThanThreshold() {
         double t = HunterPullSkill.ESCAPE_DISTANCE;
@@ -212,7 +166,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.pullEscaped(0d, 0d, 0d, 100d, 0d, 0d, -3d));
     }
 
-    /** 拉回速度必须**恰好**等于每秒 10 格（需求："常规下为10格每秒"）。 */
+    /** 常规拉回速度为每秒 10 格。 */
     @Test
     public void pullSpeedMatchesTenBlocksPerSecond() {
         assertEquals("每秒 10 格 ⇒ 每刻 0.5 格", 0.5d, HunterPullSkill.PULL_SPEED_PER_TICK, 1.0E-9d);
@@ -220,10 +174,7 @@ public class HunterMechanicsTest {
                 10d, HunterPullSkill.PULL_SPEED_PER_TICK * 20d, 1.0E-9d);
     }
 
-    /**
-     * **加速拖拽**：不按 = 常规 10 格/秒；**按一次即封顶 20 格/秒**
-     * （需求："常规下为10格每秒，再次释放为20格每秒" —— 只有"再次释放"这一档）。
-     */
+    /** 再次释放加速后拉回速度提升至每秒 20 格。 */
     @Test
     public void acceleratedPullSpeedScalesByStepAndCaps() {
         assertEquals("不按 = 常规速度（每秒 10 格）",
@@ -238,7 +189,7 @@ public class HunterMechanicsTest {
                 10d, HunterPullSkill.acceleratedPullSpeed(-5) * 20d, 1.0E-9d);
     }
 
-    /** 拉回时长上限必须**恰好 2.5 秒**（需求："最多只能拉着敌人2.5S"）。 */
+    /** 拉回持续时长上限为 2.5 秒。 */
     @Test
     public void pullLastsAtMostTwoAndAHalfSeconds() {
         assertEquals("2.5 秒 = 50 刻", 50, HunterPullSkill.PULL_MAX_TICKS);
@@ -246,13 +197,7 @@ public class HunterMechanicsTest {
                 2.5d, HunterPullSkill.PULL_MAX_TICKS / 20d, 1.0E-9d);
     }
 
-    // ───────── ⑧ 死亡后不再被继续拖拽（需求："死亡后不再会被继续控制拖拽"）─────────
-
-    /**
-     * 判据 = 在线 && 未死 && 血量 > 0；三条缺一条就必须**不再**拖。
-     * <p>这个判据在 `resolveThrust` / `update` / `beginPull` / `stepPull`（写坐标前）四处共用 ——
-     * 任一处漏了都会出现"拖着尸体走"。
-     */
+    /** 拉回目标需同时满足在线、未死亡且生命大于 0。 */
     @Test
     public void draggableRequiresOnlineAliveAndPositiveHealth() {
         assertTrue("活着且在线有血 ⇒ 可拖",
@@ -270,7 +215,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.isDraggable(false, true, 0d));
     }
 
-    /** 死亡判定必须是"血量为 0"就成立 —— 哪怕 `isDead()` 还没翻（不赌引擎的更新时点）。 */
+    /** 生命归零即视为死亡，不再继续拖拽。 */
     @Test
     public void draggableTreatsZeroHealthAsDeadEvenIfFlagLags() {
         assertFalse("血量为 0 ⇒ 直接视为不可拖",
@@ -279,7 +224,7 @@ public class HunterMechanicsTest {
                 HunterPullSkill.isDraggable(true, false, 0.5d));
     }
 
-    // ───────── ⑦ 击杀去重（需求："敌人死亡后只加一层，现在会加两层"）─────────
+    // ===== 击杀去重 =====
 
     @Test
     public void duplicateKillSameVictimSameTickIsDeduped() {
@@ -307,16 +252,9 @@ public class HunterMechanicsTest {
                 HunterEvolutionPassive.isDuplicateKill(a, 5, null, 5));
     }
 
-    // ───────── ⑤ 标记集合（多标记 + 消费语义）─────────
+    // ===== 标记集合 =====
 
-    /**
-     * 标记集合的**空集语义**与**空安全**：还没标记过任何敌人时
-     * 计数为 0、查询与消费都回 {@code false}，且传 {@code null} 不抛。
-     *
-     * <p>★ 边界如实申报：真实"标记 → 消费一次 → 再消费拿不到"这条链路需要
-     * {@code Bukkit.getPlayer(...)} 与真实世界（{@link HunterPreyPassive#update()} 里索敌），
-     * **离线不可测** —— 这里只钉住不依赖 Bukkit 的那一半。
-     */
+    /** 空标记集与空入参查询均返回 false 且不抛异常。 */
     @Test
     public void markSetStartsEmptyAndIsNullSafe() {
         HunterPreyPassive prey = new HunterPreyPassive("t_hunter_prey",
@@ -331,15 +269,14 @@ public class HunterMechanicsTest {
         assertEquals("以上调用都不该改动计数", 0, prey.markedCount());
     }
 
-    // ───────── ⑥ 进化档位 ─────────
+    // ===== 进化档位 =====
 
-    /** 造一个"服务集为空"的进化被动实例（构造器只存字段，不碰 Bukkit）。 */
     private static HunterEvolutionPassive evolution() {
         return new HunterEvolutionPassive("t_hunter_evolution", new ComponentServicesPort(null, null, null),
                 new HunterEvolutionPassive.Specification());
     }
 
-    /** 五档各有文案；0 与 6 没有（"没有这一档"可判定，而不是回空串让人猜）。 */
+    /** 仅 1 到 5 级存在进化文案，0 级与 6 级返回空。 */
     @Test
     public void tierTextsCoverExactlyFiveTiers() {
         for (int level = 1; level <= HunterEvolutionPassive.MAX_EVOLUTION_LEVEL; level++) {
@@ -352,7 +289,7 @@ public class HunterMechanicsTest {
         assertEquals("封顶必须是 5", 5, HunterEvolutionPassive.MAX_EVOLUTION_LEVEL);
     }
 
-    /** 升级消息 = {@code "[进化]  "} 前缀 + 档位文案（前缀两个空格，与工程既有口径一致）。 */
+    /** 升级提示消息包含固定前缀与对应档位文案。 */
     @Test
     public void evolutionMessageCarriesTagAndTierText() {
         String message = HunterEvolutionPassive.evolutionMessageOf(3);
@@ -363,27 +300,23 @@ public class HunterMechanicsTest {
         assertNull("超出档位的消息回 null", HunterEvolutionPassive.evolutionMessageOf(9));
     }
 
-    /**
-     * 五档对三个消费组件的**生效值**逐档推进（每档只翻自己那一项，别的档不动）。
-     * <p>这是需求与代码之间最容易被改漂的一处，因此穷举 0~5 级逐档断言。
-     */
+    /** 1 到 5 级进化逐档调整冷却、生命恢复、抗性、特殊值回复与隐身时长。 */
     @Test
     public void tierEffectsSwitchOnAtTheirOwnLevel() {
         HunterEvolutionPassive evolution = evolution();
 
-        //0 级：什么都没有
         assertEquals("0 级不该有技能 CD 减免", 60, evolution.adjustedSkillCooldownTicks(60));
         assertEquals("0 级不该回复 TE", 0, evolution.grudgeSanTERestore());
         assertEquals("0 级遁形时长 = 声明值 15 秒", 300, evolution.stealthDurationTicks(300));
         assertFalse("0 级没有灵魂脉冲", evolution.stealthSoulPulse());
 
-        evolution.increaseEvolutionLevel();                 // 1 级
+        evolution.increaseEvolutionLevel();                 
         assertEquals("1 级只给生命恢复，CD 不动", 60, evolution.adjustedSkillCooldownTicks(60));
 
-        evolution.increaseEvolutionLevel();                 // 2 级
+        evolution.increaseEvolutionLevel();                 
         assertEquals("2 级只给抗性，CD 不动", 60, evolution.adjustedSkillCooldownTicks(60));
 
-        evolution.increaseEvolutionLevel();                 // 3 级
+        evolution.increaseEvolutionLevel();                 
         assertEquals("3 级起所有技能 CD 减少 1 秒（60 - 20 = 40）",
                 40, evolution.adjustedSkillCooldownTicks(60));
         assertEquals("缩短后不得低于 1 刻（否则短 CD 技能会变成无冷却）",
@@ -392,23 +325,19 @@ public class HunterMechanicsTest {
                 0, evolution.adjustedSkillCooldownTicks(0));
         assertEquals("3 级还没到 TE 回复档", 0, evolution.grudgeSanTERestore());
 
-        evolution.increaseEvolutionLevel();                 // 4 级
+        evolution.increaseEvolutionLevel();                 
         assertEquals("4 级起 [遗愤] 攻击回复 5 点 TE", 5, evolution.grudgeSanTERestore());
         assertEquals("4 级遁形时长不变", 300, evolution.stealthDurationTicks(300));
 
-        evolution.increaseEvolutionLevel();                 // 5 级
+        evolution.increaseEvolutionLevel();                 
         assertEquals("5 级遁形时长缩短为 6 秒", 120, evolution.stealthDurationTicks(300));
         assertTrue("5 级起开启灵魂脉冲", evolution.stealthSoulPulse());
         assertEquals("5 级 CD 减免仍在", 40, evolution.adjustedSkillCooldownTicks(60));
     }
 
-    // ───────── ⑦ 装配注册 ─────────
+    // ===== 装配注册 =====
 
-    /**
-     * **猎手必须真的在注册表里，且八个组件齐全**。
-     * <p>单独钉住以防"忘了在 {@code defaultDefinitions()} 加一行"—— 那种漏写在其它测试里没有任何表现
-     * （症状是"编译过、测试过、进游戏选不到这个角色"）。
-     */
+    /** 校验「猎手」已注册且八个专属组件齐全。 */
     @Test
     public void hunterIsRegisteredWithEightComponents() {
         RoleLoader.Definition hunter = null;
@@ -434,15 +363,10 @@ public class HunterMechanicsTest {
                 "hunter_skill_stealth",
                 "hunter_passive_prey",
                 "hunter_evolution_passive",
-                //2026-10-31 需求：猎手四件专属护甲（影都之壳）
                 "hunter_equipments_passive",
-                //2026-10-31 全员语音：影都语气（巨大怪物，少有人性，却要有人性）
                 "role_voice_script")) {
             assertTrue("猎手缺组件 " + id + "，实际 = " + present, present.contains(id));
         }
-        //★ 内建条数**从注册表推导**，不写死：上游 2026-10-02 把内建从 7 个加到 9 个，
-        //  写死的总数让本用例误报过一次 —— "框架有几个内建"不是本用例要管的事。
-        //  基准取 selfUpdateExample：它 = 内建 + 自己的 1 个示例组件。
         int builtIns = 0;
         for (RoleLoader.Definition definition : new RoleLoader(Logger.getLogger("HunterMechanicsTest"))
                 .defaultDefinitions()) {

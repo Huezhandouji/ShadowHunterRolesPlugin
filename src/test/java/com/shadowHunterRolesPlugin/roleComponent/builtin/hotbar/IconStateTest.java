@@ -4,17 +4,10 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 
-/**
- * 锁住 {@link IconState} 的两件事 —— **判定顺序** 与 **三态材质映射**。
- * <p>能单测的原因：判定与映射都在 {@link IconState} 这个**纯值对象**上
- * （`of(...)` / `material(...)` 都不碰 Bukkit 注册表、不构物品）⇒ 离线可跑；运行侧只剩
- * "值出现在成品物品上"（外观取证）。
- * <p>**顺序是这里最贵的判据**：`of(true,false,5,10)` 同时满足"被禁用"与"能量不足"，
- * 断言它得 `DISABLED` 就把"禁用先于能量不足"钉住了（若两段次序被交换 ⇒ 立即红）。
- */
+/** 校验 {@link IconState} 的状态判定优先级（冷却、禁用、能量不足、就绪）与三态材质映射。 */
 public class IconStateTest {
 
-    /** 四段判定：冷却 → 禁用 → 能量不足 → 就绪。 */
+    /** 优先级依次为冷却、禁用、能量不足、就绪。 */
     @Test
     public void decisionOrderIsCooldownThenDisabledThenEnergyLackThenReady() {
         assertEquals("ready=false 必须判冷却（第一段）", IconState.COOLDOWN, IconState.of(false, false, 0, 10));
@@ -23,13 +16,13 @@ public class IconStateTest {
         assertEquals("四段全过才是就绪", IconState.READY, IconState.of(true, true, 50, 0));
     }
 
-    /** 边界：能量**恰好等于**消耗 ⇒ 就绪（判据是 `energy < energyCost`，不是 `<=`）。 */
+    /** 能量恰好等于消耗时判定为就绪。 */
     @Test
     public void energyExactlyAtCostIsReady() {
         assertEquals(IconState.READY, IconState.of(true, true, 10, 10));
     }
 
-    /** 逐段独立读数（每段只让一个条件不满足）。 */
+    /** 每个条件单独不满足时进入对应状态。 */
     @Test
     public void eachSegmentAloneIsSufficient() {
         assertEquals(IconState.COOLDOWN, IconState.of(false, true, 50, 10));
@@ -38,7 +31,7 @@ public class IconStateTest {
         assertEquals(IconState.READY, IconState.of(true, true, 50, 0));
     }
 
-    /** 三态材质映射：就绪沿用传入材质；禁用 = BARRIER；冷却与能量不足共用 STRUCTURE_VOID。 */
+    /** 就绪沿用传入材质，禁用映射为屏障，冷却与能量不足映射为结构空位。 */
     @Test
     public void materialMappingIsFrozen() {
         assertEquals("就绪态必须沿用基础物品材质（不覆盖）", org.bukkit.Material.STONE,
@@ -49,7 +42,7 @@ public class IconStateTest {
                 IconState.ENERGY_LACK.material(org.bukkit.Material.STONE));
     }
 
-    /** 映射不依赖传入的"就绪材质"具体是什么（禁用心智：别写成 `if (readyMaterial == STONE)`）。 */
+    /** 状态映射不依赖具体的就绪材质类型。 */
     @Test
     public void nonReadyMappingIgnoresTheReadyMaterial() {
         assertEquals(org.bukkit.Material.BARRIER, IconState.DISABLED.material(org.bukkit.Material.DIAMOND));

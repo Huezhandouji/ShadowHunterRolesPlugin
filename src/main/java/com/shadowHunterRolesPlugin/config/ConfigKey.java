@@ -1,19 +1,8 @@
 package com.shadowHunterRolesPlugin.config;
 
 /**
- * 一个配置键的完整声明：把「路径 / 默认值 / 类型 / 校验（取值范围） / 说明」
- * 集中在一个对象里，使配置文件里的每一个字段都只有一处权威定义。
- * <p>
- * <b>为什么要它</b>：在此之前"默认值"同时散在 {@code config.yml} 的注释、读盘代码里的字面量、
- * 以及调用点的兜底分支三处，加一个字段要改三个地方，且"越界夹取 / 缺失回落"的口径容易各写一套。
- * <p>
- * <b>安全口径（本类型的硬约束）</b>：{@link #resolve(Object)} 永不抛异常 ——
- * 缺失 / 类型不符 / 不可解析一律回落 {@link #getDefaultValue()}，数值越界按
- * {@link #getMin()} / {@link #getMax()} 夹取（与既有 {@code command-permission-level} 的语义逐字一致）；
- * 调用方据此保证"配置坏了也不会让功能不可用"。
- * <p>命名沿用工程的 JavaBean 风格（不引入 record 风格访问器）。
- *
- * @param <T> 本键的类型（今天用到 {@link Integer} 与 {@link String}、{@link Boolean}）
+ * 配置键声明，集中维护路径、默认值、取值范围和说明。
+ * <p>{@link #resolve(Object)} 不抛异常，缺失或类型不符时回落默认值，数值越界时夹取到范围内。
  */
 public final class ConfigKey<T> {
 
@@ -37,9 +26,7 @@ public final class ConfigKey<T> {
         this.description = description != null ? description : "";
     }
 
-    /**
-     * 整数键：越界夹取到 {@code [min, max]}；非 {@link Number}（含缺失、字符串、坏文件）则默认值。
-     */
+    /** 创建整数配置键，越界时夹取到 {@code [min, max]}，非数字时回落默认值。 */
     public static ConfigKey<Integer> integer(String path, int defaultValue, int min, int max, String description) {
         if (min > max) {
             throw new IllegalArgumentException("Config key '" + path + "': min > max.");
@@ -51,51 +38,45 @@ public final class ConfigKey<T> {
         return new ConfigKey<>(path, defaultValue, min, max, description);
     }
 
-    /** 字符串键：非 {@link String}（含缺失）则默认值。 */
+    /** 创建字符串配置键，缺失或非字符串时回落默认值。 */
     public static ConfigKey<String> text(String path, String defaultValue, String description) {
         return new ConfigKey<>(path, defaultValue, null, null, description);
     }
 
-    /** 布尔键：非 {@link Boolean}（含缺失）则默认值。 */
+    /** 创建布尔配置键，缺失或非布尔值时回落默认值。 */
     public static ConfigKey<Boolean> bool(String path, boolean defaultValue, String description) {
         return new ConfigKey<>(path, defaultValue, null, null, description);
     }
 
-    /** 配置文件里的字段名（点号分层，与 Bukkit 的 {@code get} 路径一致）。 */
     public String getPath() {
         return path;
     }
 
-    /** 缺失 / 非法时的回落值。 */
     public T getDefaultValue() {
         return defaultValue;
     }
 
-    /** 取值范围下界（仅数值键非 {@code null}）。 */
     public T getMin() {
         return min;
     }
 
-    /** 取值范围上界（仅数值键非 {@code null}）。 */
     public T getMax() {
         return max;
     }
 
-    /** 一句话说明（写给人看；与 {@code config.yml} 里的注释同义）。 */
     public String getDescription() {
         return description;
     }
 
     /**
-     * 把从文件读到的任意原始值归一到本键的类型与取值范围：<b>永不抛异常</b>。
+     * 将原始配置值归一到目标类型与范围，不抛异常。
      *
-     * @param raw 读盘得到的原始值（可为 {@code null}）
-     * @return 归一结果（值 + 是否落回默认 + 是否被夹取 + 原始值），供调用方决定要不要打日志
+     * @param raw 原始配置值，可为 null
+     * @return 归一结果
      */
     @SuppressWarnings("unchecked")
     public Resolution<T> resolve(Object raw) {
         if (defaultValue instanceof Integer) {
-            // 与既有语义逐字一致：只有 Number 才算整数（带引号的 "3" 与非整数 abc 一样回落默认值）
             if (!(raw instanceof Number number)) {
                 return fallback(raw);
             }
@@ -115,7 +96,6 @@ public final class ConfigKey<T> {
         return fallback(raw);
     }
 
-    /** 缺失 / 类型不符 / 不可解析则默认值（不抛异常）。 */
     private Resolution<T> fallback(Object raw) {
         return new Resolution<>(defaultValue, true, false, raw);
     }
@@ -125,10 +105,7 @@ public final class ConfigKey<T> {
         return "ConfigKey(" + path + ", default=" + defaultValue + ")";
     }
 
-    /**
-     * 归一结果：不可变。{@code defaultValueUsed} = 缺失 / 类型不符 / 不可解析；
-     * {@code clamped} = 数值越界被夹取；{@code raw} = 读盘原始值（用于日志里给运维看"你写的是什么"）。
-     */
+    /** 配置值的归一结果。 */
     public static final class Resolution<T> {
 
         private final T value;
@@ -143,22 +120,18 @@ public final class ConfigKey<T> {
             this.raw = raw;
         }
 
-        /** 归一后的值（保证落在本键的类型与取值范围内）。 */
         public T getValue() {
             return value;
         }
 
-        /** 是否落回了默认值（缺失 / 类型不符 / 读不动）。 */
         public boolean isDefaultValueUsed() {
             return defaultValueUsed;
         }
 
-        /** 是否被夹取（原始数值越界）。 */
         public boolean isClamped() {
             return clamped;
         }
 
-        /** 读盘得到的原始值（可为 {@code null}）。 */
         public Object getRaw() {
             return raw;
         }

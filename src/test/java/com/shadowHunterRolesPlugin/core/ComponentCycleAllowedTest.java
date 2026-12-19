@@ -9,50 +9,21 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 允许组件环形依赖的装配期判据。
- *
- * <p>这是一次口径反转：环检测原先实现成 {@link Role#verifyDependencies()} 里的硬失败
- * （依据当时的裁定「禁止依赖循环」），新路线图改为允许环形依赖 ⇒ 环分支已删除。
- * 本测试把新的边界钉住 —— 只放开环，不动另一半。
- *
- * <p>能单测的原因：{@code verifyDependencies()} 只读装配期的一张小表（每个组件的
- * "提供类型 + 必需类型"），**不建实例、不碰 Bukkit 注册表**（实例化发生在 {@code RoleInstance} 的构造期），
- * 因此离线可跑。下面两个夹具组件的 {@code create(...)} **永不被调用**，正是这一点让本测试不需要任何
- * 运行期依赖。
- *
- * <p>判据三条：
- * <ol>
- *   <li>A1 互环（A↔B 互相 {@code requires}）⇒ {@code verifyDependencies()} **不抛**；</li>
- *   <li>A3 自环（A 依赖自己）⇒ **仍抛**（A 不算自己的提供者 ⇒ 落成"缺必需依赖"，**不是**环检测）；</li>
- *   <li>A2 缺必需依赖（B 需要 C，而 C 不在表里）⇒ **仍抛**，且消息点名缺的类型；</li>
- *   <li>对照：B 的依赖被满足 ⇒ 不抛（证明上一条不是"永远抛"）。</li>
- * </ol>
- * <p>第 2、3 条是边界：它们保证"删掉环检测"**没有**顺手放松缺依赖的硬失败。
- */
+/** 校验 {@link Role#verifyDependencies()} 允许组件间环形依赖，同时保持自环与缺必需依赖的失败校验。 */
 public class ComponentCycleAllowedTest {
 
-    // ───────────── 测试夹具：两个互相依赖的组件类型 ─────────────
-    //
-    // 必须是**具体类**：`providedType()` 由描述符的泛型实参推导（`RoleComponent.Specification<T>`），
-    // 而产品里三个家族描述符的泛型实参是**家族基类**（族级提供类型）⇒ 用产品组件**声明不出**
-    // 按具体类的环。夹具参数化到具体类，正好给出"能声明出环"的最小形态。
-
-    /** 夹具组件 A：提供 {@code CycleComponentA}。 */
     public static final class CycleComponentA extends RoleComponent {
         public CycleComponentA(String id, ComponentServicesPort services) {
             super(id, services);
         }
     }
 
-    /** 夹具组件 B：提供 {@code CycleComponentB}。 */
     public static final class CycleComponentB extends RoleComponent {
         public CycleComponentB(String id, ComponentServicesPort services) {
             super(id, services);
         }
     }
 
-    /** A 的描述符：声明**必需** {@code CycleComponentB}。 */
     public static final class SpecA extends RoleComponent.Specification<CycleComponentA> {
         public SpecA(boolean requireB) {
             super("CycleA");
@@ -65,7 +36,6 @@ public class ComponentCycleAllowedTest {
         }
     }
 
-    /** B 的描述符：声明**必需** {@code CycleComponentA}。 */
     public static final class SpecB extends RoleComponent.Specification<CycleComponentB> {
         public SpecB(boolean requireA) {
             super("CycleB");
@@ -78,17 +48,13 @@ public class ComponentCycleAllowedTest {
         }
     }
 
-    /** 只有 A、A 又要求 B ⇒ 缺依赖（B 不在表里）。 */
     private static Role onlyARequiringB() {
         return new Role.Builder("r_cycle_missing").addComponent("c_a", new SpecA(true)).build();
     }
 
-    // ───────────── A1：互环必须装配通过（核心正向读数）─────────────
+    // ===== 互环与缺依赖校验 =====
 
-    /**
-     * **A1 互环**：A 的必需类型由 B 提供、B 的必需类型由 A 提供 ⇒ **不得抛**。
-     * <p>本改动之前这里会抛 {@code ComponentDependencyException: … dependency cycle: c_a -> c_b -> c_a}。
-     */
+    /** 两组件互相声明为必需依赖时装配校验通过。 */
     @Test
     public void mutualCycleAssemblesSuccessfully() {
         Role role = new Role.Builder("r_cycle_mutual")
@@ -96,25 +62,18 @@ public class ComponentCycleAllowedTest {
                 .addComponent("c_b", new SpecB(true))
                 .build();
 
-        // 不抛 = 正向读数；再显式读一次诊断清单，证明它是"空"而不是"没跑到"
         role.verifyDependencies();
         assertTrue("互环的缺依赖清单必须为空，实际 = " + role.missingRequiredDependencies(),
                 role.missingRequiredDependencies().isEmpty());
 
-        // 两个组件确实都进了表（不是"因为没装配所以没检查"）
         assertEquals(2, role.getComponents().size());
         assertTrue(role.getComponents().containsKey("c_a"));
         assertTrue(role.getComponents().containsKey("c_b"));
     }
 
-    // ───────────── A3：自环仍硬失败（不是环检测，是"自己不算提供者"）─────────────
+    // ===== 自环与缺依赖 =====
 
-    /**
-     * **A3 自环**：A 声明必需 A 自己 ⇒ **仍抛**，且形态是**缺必需依赖**（点名 A 自己）。
-     * <p>为什么这不算"环检测残留"：A **不算自己的提供者**是**匹配规则**的一部分
-     * （用户原话"检查自己需要的依赖（**其他组件**）"）⇒ 它落成一条可读的缺依赖错误，
-     * 而不是一个能被自己满足的假通过。删掉环检测**没有**放松这一条。
-     */
+    /** 组件依赖自身时按缺必需依赖失败并点名缺失类型。 */
     @Test
     public void selfCycleStillFailsAsMissingDependency() {
         Role role = new Role.Builder("r_cycle_self")
@@ -131,12 +90,9 @@ public class ComponentCycleAllowedTest {
                 1, role.missingRequiredDependencies().size());
     }
 
-    // ───────────── A2：缺必需依赖仍硬失败（另一半，原样保留）─────────────
+    // ===== 缺失必需依赖 =====
 
-    /**
-     * **A2 缺必需依赖**：只放了一个 A，而 A 要求 B（B 不在表里）⇒ **仍抛**，消息点名 B。
-     * <p>这是"只放开环、不动另一半"的直接判据。
-     */
+    /** 缺少必需依赖时抛出异常并点名缺失类型。 */
     @Test
     public void missingRequiredDependencyStillFails() {
         Role role = onlyARequiringB();
@@ -149,10 +105,7 @@ public class ComponentCycleAllowedTest {
         assertEquals(1, role.missingRequiredDependencies().size());
     }
 
-    /**
-     * **对照（证明上一条不是"永远抛"）**：同一份 A，只要把 B 放进来 ⇒ **不抛**。
-     * <p>没有这条，{@code missingRequiredDependencyStillFails} 可能只是因为"这个方法总抛"而通过。
-     */
+    /** 补齐依赖后装配校验通过。 */
     @Test
     public void sameRoleSucceedsOnceTheDependencyIsPresent() {
         Role role = new Role.Builder("r_cycle_missing")
@@ -164,13 +117,7 @@ public class ComponentCycleAllowedTest {
         assertTrue(role.missingRequiredDependencies().isEmpty());
     }
 
-    // ───────────── 边界：环检测的公共入口已不存在（防"留着死代码"）─────────────
-
-    /**
-     * **A1 的另一半证据**：{@code dependencyCycles()} 这个公共入口**已从 {@link Role} 移除**。
-     * <p>单独钉的理由：留一个不再被调用的环检测，会让下一个读者以为"环仍被禁止"（死代码会撒谎）。
-     * 本测试用反射确认它**真的不在了** —— 这条会随"有人手滑把它加回来"而变红。
-     */
+    /** 确认 {@link Role} 不再暴露独立的环检测公共入口。 */
     @Test
     public void cycleDetectorEntryPointIsGone() {
         boolean present = false;

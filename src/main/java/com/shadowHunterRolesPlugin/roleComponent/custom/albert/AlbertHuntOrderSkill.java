@@ -18,61 +18,17 @@ import org.bukkit.util.Vector;
 
 import java.util.List;
 
-/**
- * 「艾尔伯特」技能之二：**猎杀指令**（金锭）。
- *
- * <h2>需求逐条</h2>
- * <ol>
- *   <li>发射一枚<b>信号弹射弹</b>，标记目标区域（半径 {@value AlbertDroneSystem#FOCUS_RADIUS} 格）；</li>
- *   <li><b>命令所有高斯无人机集火该区域</b>，持续 <b>10 秒</b>（★ 2026-10-06 由 5 秒上调）；</li>
- *   <li><b>目标区域高亮</b>（地面主环 + 内环 + 四根角柱，窗口期内常亮）；</li>
- *   <li><b>区域内的敌人被无人机无视距离优先攻击</b>（无人机索敌不再受射程限制）；</li>
- *   <li>期间<b>无人机攻击速度提升 50%</b>（"无论是无人机间攻击间隔还是无人机自己的攻击 CD 都加快"）；</li>
- *   <li>期间每次无人机攻击<b>额外造成 2 点灵魂伤害</b>；</li>
- *   <li>并给<b>区域内所有敌人</b>附加「猎杀目标」；</li>
- *   <li>CD <b>12 秒</b>；能量消耗 <b>10</b>。</li>
- * </ol>
- *
- * <h2>★ 口径申报一："目标区域"怎么定</h2>
- * 需求说"发射一枚信号弹射弹，标记目标区域" ⇒ 区域中心取<b>落点</b>：
- * <ol>
- *   <li>视线长廊里若有敌方玩家 ⇒ 以他为落点（"命令集火那个方向的人"）；</li>
- *   <li>否则用 {@code rayTraceBlocks} 的<b>方块命中点</b>（打在墙上就地标记）；</li>
- *   <li>都没有（对天开枪）⇒ 取视线方向 {@value #MAX_AIM_RANGE} 格处的空中点。</li>
- * </ol>
- *
- * <h2>★ 口径申报二：攻速 +50% 的落地方式</h2>
- * 需求的括号写得很清楚 —— <b>两个</b>节拍都要加快：
- * ① 无人机之间的 0.7 秒闸门；② 每架自己的 6 秒出击 CD。
- * ⇒ 两处都乘 {@link AlbertDroneSystem#FOCUS_SPEED_MULTIPLIER}
- * （见 {@code AlbertDroneSystem.intervalTicks}，它被这两处共同调用 ⇒ 口径唯一）。
- *
- * <h2>★ 口径申报三：区域标记是"一次性快照 + 窗口内的新目标也吃"</h2>
- * 施放瞬间给区域内敌人打标；窗口期间<b>新走进区域的敌人</b>会在无人机索敌时被找到并攻击
- * （无人机在集火窗口内只选区域内的目标），但不会自动补「猎杀目标」标记
- * —— 补标记需要每刻扫描，而需求只说"给区域内的所有敌人附加"，取施放瞬间的读数即可。
- */
+/** 艾尔伯特二技能「猎杀指令」，发射射程 25 格的信号弹标记半径 10 格的集火区域，持续 10 秒使无人机无视距离优先集火、攻速提升 50% 并追加 2 点灵魂伤害。 */
 public class AlbertHuntOrderSkill extends Skill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "albert_skill_huntOrder";
 
-    /** 冷却：12 秒（需求原话"CD-12"）。 */
     private static final int COOLDOWN_TICKS = 240;
 
-    /** 能量消耗（需求原话"能量消耗10"）。 */
     private static final int ENERGY_COST = 10;
 
-    /**
-     * 信号弹的**最大射程**（格，需求原话"最大射程25格"）。
-     *
-     * <p>★ 到达该距离即**自动爆开**：落点取"视线方向 25 格处"（见
-     * {@link #aimPoint} 的三级兜底），并照常在落点开集火窗口 + 播落点音效
-     * ⇒ "打不到东西也会在 25 格处炸开"，不会出现"对着天空放，什么都没有发生"。
-     */
     public static final double MAX_AIM_RANGE = 25.0d;
 
-    /** 命中判定的侧向容差（格）—— 与主武器同口径的长廊半宽。 */
     public static final double AIM_HIT_RADIUS = 1.4d;
 
     private AlbertDroneSystem drones;
@@ -85,7 +41,6 @@ public class AlbertHuntOrderSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 本组件的描述符。 */
     public static final class Specification extends Skill.Specification<AlbertHuntOrderSkill> {
 
         public Specification() {
@@ -145,12 +100,9 @@ public class AlbertHuntOrderSkill extends Skill {
             return;
         }
 
-        //① 集火窗口（攻速 +50% / 额外 2 灵魂，由无人机系统统一读）
         drones.openFocusWindow(center, AlbertDroneSystem.FOCUS_WINDOW_TICKS);
-        //② 区域内敌人附加「猎杀目标」
         int marked = markAreaEnemies(owner, center);
 
-        //③ 观感
         AlbertVfx.signalAlbertHuntOrder(world, from, center);
         AlbertSound.fireworkLaunchAlbertHuntOrderCastSound(world, from);
         AlbertSound.witherShootAlbertHuntOrderImpactSound(world, center);
@@ -162,7 +114,6 @@ public class AlbertHuntOrderSkill extends Skill {
         startCooldown();
     }
 
-    /** 给区域内所有敌对玩家打上「猎杀目标」。 */
     private int markAreaEnemies(Player owner, Location center) {
         if (lockOn == null || center.getWorld() == null) {
             return 0;
@@ -183,10 +134,6 @@ public class AlbertHuntOrderSkill extends Skill {
         return count;
     }
 
-    /**
-     * **落点**：优先"视线里的敌人"，其次"墙上的命中点"，最后"空中 {@value #MAX_AIM_RANGE} 格处"
-     * （= 射程耗尽处自动爆开）。
-     */
     private Location aimPoint(Player owner, Location eye) {
         World world = owner.getWorld();
         if (world == null) {
@@ -247,19 +194,6 @@ public class AlbertHuntOrderSkill extends Skill {
         return energy != null ? energy.current() : getEnergyCost();
     }
 
-    /**
-     * 技能物品的两种发光场合（都只加光效、不加真实附魔）：
-     * <ol>
-     *   <li><b>集火窗口生效期间</b> ⇒ 常亮（"还在集火"一眼可见）；</li>
-     *   <li>★ <b>冷却已转好、但能量不足</b> ⇒ 结构空位也发光
-     *       （条件三连逐字照抄行为规范 4：[{@code !isCoolingDown() && canUse() && currentEnergy() < getEnergyCost()}]）。
-     *       理由：{@link com.shadowHunterRolesPlugin.roleComponent.builtin.hotbar.IconState#COOLDOWN} 与
-     *       {@code ENERGY_LACK} <b>共用 {@code STRUCTURE_VOID} 材质</b>，
-     *       不发光就分不出"还差几秒"和"能量不够、随时能放"。</li>
-     * </ol>
-     * {@code DISABLED}（红屏障）<b>不叠</b>光效 —— 那是更高优先级的"现在使不了"，
-     * 光效会被误读成"能放"。
-     */
     @Override
     public ItemStack buildItem() {
         ItemStack stack = super.buildItem();
@@ -267,13 +201,11 @@ public class AlbertHuntOrderSkill extends Skill {
         if (meta == null) {
             return stack;
         }
-        //① 集火窗口生效：常亮
         if (drones != null && drones.focusActive()) {
             meta.setEnchantmentGlintOverride(Boolean.TRUE);
             stack.setItemMeta(meta);
             return stack;
         }
-        //② 冷却已转好却能量不足 ⇒ 结构空位也发光（与"冷却中"的暗色结构空位区分开）
         if (!isCoolingDown() && canUse() && currentEnergy() < getEnergyCost()) {
             meta.setEnchantmentGlintOverride(Boolean.TRUE);
             stack.setItemMeta(meta);

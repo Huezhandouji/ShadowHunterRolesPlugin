@@ -22,21 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 二技能：**烟血震慑**（红石粉）。
- *
- * <ul>
- *   <li>引导 0.8 秒（16 刻）：缓慢 II、不可跳跃；</li>
- *   <li>随后 r=10：10~13 点特殊值伤害 + 黑暗 3 秒 + 缓慢 I 3 秒；</li>
- *   <li>同时快速结算范围内每个敌人 **6 层流血**（不足则按现有层数结算）；</li>
- *   <li>CD 10 秒。</li>
- * </ul>
- *
- * <p>表现：引导期用红/白/少量黑勾勒 r=10 范围，内部翻涌药水粒子；释放时女巫笑 + 药水破裂 + 幻翼叫声。
- */
+/** 「红」二技能「烟血震慑」，引导 0.8 秒（缓慢 II 且禁跳）后对半径 10 格内敌人造成 10 到 13 点特殊值伤害、3 秒黑暗与缓慢 I，并立即结算 6 层流血。 */
 public class RedEvilShockSkill extends Skill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "red_evil_shock_skill";
 
     public static final int CHANNEL_TICKS = 16;
@@ -67,7 +55,6 @@ public class RedEvilShockSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 描述符。 */
     public static final class Specification extends Skill.Specification<RedEvilShockSkill> {
 
         public Specification() {

@@ -6,58 +6,36 @@ import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.util.Vector;
 
-/**
- * 「抗争」的粒子工具箱（纯静态、传 {@code null} 静默返回）。
- *
- * <p>主题：**白 + 灰为主、紫色为辅**（需求原话）。所有需要 data 的粒子都在末位传了 data
- * （{@code Particle.FLASH} 需要 {@link Color}，{@code DUST} 需要 {@link Particle.DustOptions}），
- * 由 {@code ParticleDataContractTest} 兜底。
- */
+/** 「抗争」的静态粒子特效工具，以白灰为主色、紫色点缀，所有需要数据参数的粒子均走末位 data 重载。 */
 public final class ResistVfx {
 
     private ResistVfx() {
     }
 
-    // ───────── 配色 ─────────
+    // ===== 配色与粉尘 =====
 
-    /** 主白（亮白，带一点冷调）。 */
     public static final Particle.DustOptions WHITE =
             new Particle.DustOptions(Color.fromRGB(245, 245, 255), 1.15f);
 
-    /** 次灰（冷灰）。 */
     public static final Particle.DustOptions GRAY =
             new Particle.DustOptions(Color.fromRGB(150, 152, 165), 1.0f);
 
-    /** 点缀紫（抗争的"革命色"）。 */
     public static final Particle.DustOptions PURPLE =
             new Particle.DustOptions(Color.fromRGB(178, 102, 255), 1.05f);
 
-    /** 深灰（阴影层）。 */
     public static final Particle.DustOptions DARK_GRAY =
             new Particle.DustOptions(Color.fromRGB(78, 78, 88), 1.0f);
 
-    /** FLASH 的 data（白）。 */
     public static final Color FLASH_WHITE = Color.fromRGB(238, 238, 255);
 
-    /** FLASH 的 data（紫）。 */
     public static final Color FLASH_PURPLE = Color.fromRGB(186, 120, 255);
 
-    /**
-     * **普攻命中粒子的生成高度**（相对脚底，2026-10-19 需求）。
-     *
-     * <p>原先是 +1.0（胸口/头部），近距离会糊住整个敌人上半身与准星；
-     * 现在压到 {@value}（腰胯以下），并把 `EXPLOSION` 换成小一号的 `POOF`
-     * （原版 `EXPLOSION` 尺寸固定、无缩放参数）⇒ 个数不变、观感更小、不挡视线。
-     */
+    /** 普攻命中粒子相对脚底的生成高度，压低至腰胯以下以避免遮挡视线。 */
     public static final double IMPACT_HEIGHT = 0.55d;
 
-    // ───────── 主武器剑气（3 种形态随机） ─────────
+    // ===== 主武器剑气 =====
 
-    /**
-     * **斗争剑气**：从眼睛到命中点的一条"有重量"的剑气。
-     *
-     * @param variant 0 = 月牙横斩；1 = 爆裂直刺；2 = 螺旋钻击（需求：3 种随机）
-     */
+    /** 按随机变体绘制月牙横斩、爆裂直刺或裂地砸落三种主武器剑气。 */
     public static void swordQi(World world, Location from, Location to, int variant) {
         if (world == null || from == null || to == null) {
             return;
@@ -71,25 +49,18 @@ public final class ResistVfx {
         Vector side = perpendicular(dir);
         int v = Math.floorMod(variant, 3);
 
-        //三种剑气在"形状"上彻底分开：宽弧 / 细线 / 垂直砸落
         switch (v) {
             case 0 -> crescent(world, from, dir, side, length);
             case 1 -> lance(world, from, dir, side, length);
             default -> slamQi(world, to);
         }
 
-        /*
-         * ★ 2026-10-18 22:40 需求：路径上不要再密铺爆炸（"面前的爆炸太多了"）。
-         *   现在只保留一次"刀锋抵达敌人"的表现：
-         *     月牙 ⇒ 一道横斩扫过敌方；直刺 ⇒ 一颗爆炸粒子穿透敌方；裂地 ⇒ 由 slamQi 自带落点表现。
-         */
         if (v == 0) {
             crescentSlashThrough(world, to, side);
         } else if (v == 1) {
             lancePierceThrough(world, to, dir);
         }
 
-        //刀锋收尾：月牙=横向扫击，直刺=一点寒芒（砸落型已在 slamQi 里收尾）
         if (v == 0) {
             world.spawnParticle(Particle.SWEEP_ATTACK, to, 2, 0.25d, 0.15d, 0.25d, 0d);
         } else if (v == 1) {
@@ -97,17 +68,13 @@ public final class ResistVfx {
         }
     }
 
-    /**
-     * **月牙 · 横斩过敌**（需求）：在敌人身上沿**横向**铺一串单爆炸粒子 ——
-     * 像一道横斩从敌人身上平着刮过去，两端微微后弯成弧。
-     */
     private static void crescentSlashThrough(World world, Location to, Vector side) {
         Location body = to.clone().add(0d, IMPACT_HEIGHT, 0d);
         int points = 7;
         double span = 2.6d;
         for (int i = 0; i < points; i++) {
-            double k = (i / (double) (points - 1)) - 0.5d;      //-0.5 → +0.5
-            double bend = -Math.abs(k) * 0.5d;                   //两端略向后弯（弧）
+            double k = (i / (double) (points - 1)) - 0.5d;      
+            double bend = -Math.abs(k) * 0.5d;                   
             Location p = body.clone().add(side.clone().multiply(k * span));
             p.add(0d, bend, 0d);
             world.spawnParticle(Particle.POOF, p, 1, 0d, 0d, 0d, 0d);
@@ -119,15 +86,10 @@ public final class ResistVfx {
         world.spawnParticle(Particle.FLASH, body, 1, 0d, 0d, 0d, 0d, FLASH_WHITE);
     }
 
-    /**
-     * **直刺 · 穿透敌方**（需求）：一颗爆炸粒子从敌人**身前**穿到**身后**（前后各一个 + 中间光痕），
-     * 看起来是"剑气捅穿了目标"，而不是在面前炸开。
-     */
     private static void lancePierceThrough(World world, Location to, Vector dir) {
         Location body = to.clone().add(0d, IMPACT_HEIGHT, 0d);
         Location entry = body.clone().subtract(dir.clone().multiply(0.9d));
         Location exit = body.clone().add(dir.clone().multiply(0.9d));
-        //零偏移的小爆烟 = 一颗实心粒子穿透，不做球形扩散
         world.spawnParticle(Particle.POOF, entry, 1, 0d, 0d, 0d, 0d);
         world.spawnParticle(Particle.POOF, exit, 1, 0d, 0d, 0d, 0d);
         for (int i = 0; i <= 6; i++) {
@@ -139,7 +101,6 @@ public final class ResistVfx {
         world.spawnParticle(Particle.FLASH, body, 1, 0d, 0d, 0d, 0d, FLASH_WHITE);
     }
 
-    /** 形态 0：**月牙横斩** —— 宽而厚的一片弧（白灰为主、紫色点缀）。 */
     private static void crescent(World world, Location from, Vector dir, Vector side, double length) {
         int steps = (int) Math.max(12d, length * 3.5d);
         for (int i = 0; i <= steps; i++) {
@@ -160,7 +121,6 @@ public final class ResistVfx {
         }
     }
 
-    /** 形态 1：**爆裂直刺** —— 极窄、极亮的一条白线（与月牙形成“面 vs 线”的对比）。 */
     private static void lance(World world, Location from, Vector dir, Vector side, double length) {
         int steps = (int) Math.max(16d, length * 5d);
         for (int i = 0; i <= steps; i++) {
@@ -180,10 +140,6 @@ public final class ResistVfx {
         }
     }
 
-    /**
-     * 形态 2：**裂地砸落** —— 从目标头顶 6.5 格垂直落下 + 地面白圈。
-     * 只有这一种剑气会触发普攻的巨剑砸落动画（需求：砸落剑气才出巨剑）。
-     */
     private static void slamQi(World world, Location to) {
         Location top = to.clone().add(0d, 6.5d, 0d);
         int steps = 18;
@@ -202,17 +158,12 @@ public final class ResistVfx {
         world.spawnParticle(Particle.LARGE_SMOKE, to, 8, 0.5d, 0.3d, 0.5d, 0.02d);
     }
 
-    /**
-     * **剑气命中敌人**：只在**敌人身上**打单个爆炸，不再向四周铺爆炸（2026-10-18 二次调整）。
-     * 三种剑气各配不同的命中装饰（白环 / 电光 / 地面圈）。
-     */
     public static void swordQiImpact(World world, Location at, int variant) {
         if (world == null || at == null) {
             return;
         }
         Location body = at.clone().add(0d, IMPACT_HEIGHT, 0d);
         int v = Math.floorMod(variant, 3);
-        //★ 敌人身上只留**一颗**小爆烟（零偏移 ⇒ 不向四周扩散），高度已压到腰下
         world.spawnParticle(Particle.POOF, body, 1, 0d, 0d, 0d, 0d);
         world.spawnParticle(Particle.CRIT, body, 5, 0.12d, 0.12d, 0.12d, 0.04d);
         switch (v) {
@@ -231,12 +182,6 @@ public final class ResistVfx {
         }
     }
 
-    /**
-     * **r5 溅射的轻量命中**：只一颗单爆炸 + 两点火星。
-     *
-     * <p>★ 不给 FLASH / 不给地面环：周围一圈敌人被同时命中时，逐个打环 + 闪白会糊住整个屏幕
-     * （2026-10-18 需求：「面前的爆炸粒子太多了」）。
-     */
     public static void swordQiSplash(World world, Location at) {
         if (world == null || at == null) {
             return;
@@ -246,10 +191,6 @@ public final class ResistVfx {
         world.spawnParticle(Particle.CRIT, body, 3, 0.1d, 0.1d, 0.1d, 0.03d);
     }
 
-    /**
-     * **普攻 r5 范围提示**（2026-10-18 二次调整）：只用一圈白色圆环 + 8 个白点，
-     * 不再铺边缘爆炸、不再冒烟 —— 让"打到哪里"看得清，又不抢剑气本身的戏。
-     */
     public static void aoeShockwave(World world, Location center, double radius) {
         if (world == null || center == null) {
             return;
@@ -263,9 +204,8 @@ public final class ResistVfx {
         }
     }
 
-    // ───────── 一技能：谷底的怒吼 ─────────
+    // ===== 谷底的怒吼 =====
 
-    /** 怒吼开场：四道竖直菱形 + 紫白爆环 + 白闪。 */
     public static void roarEruption(World world, Location center) {
         if (world == null || center == null) {
             return;
@@ -283,7 +223,6 @@ public final class ResistVfx {
         ring(world, center.clone().add(0d, 0.2d, 0d), 3.2d, 30, PURPLE);
     }
 
-    /** 怒吼持续：绕身旋转/翻转的菱形几何（每 2 刻调一次）。 */
     public static void roarDiamondOrbit(World world, Location center, int phase) {
         if (world == null || center == null) {
             return;
@@ -297,9 +236,8 @@ public final class ResistVfx {
         }
     }
 
-    // ───────── 二技能：命运的征服 ─────────
+    // ===== 命运的征服 =====
 
-    /** 引导：白灰粒子向中心收束 + 紫色外环。 */
     public static void conquestCharge(World world, Location center, int tick) {
         if (world == null || center == null) {
             return;
@@ -315,11 +253,6 @@ public final class ResistVfx {
         }
     }
 
-    /**
-     * **三刀斩击**。
-     *
-     * @param stage 1 = 右→左水平；2 = 左→右水平；3 = 上→下砸地（R9 的竖直弧 + 地面环）
-     */
     public static void conquestSlash(World world, Location eye, Vector dir, int stage) {
         if (world == null || eye == null || dir == null) {
             return;
@@ -333,7 +266,6 @@ public final class ResistVfx {
         double radius = stage >= 3 ? 9.0d : 8.0d;
 
         if (stage >= 3) {
-            //竖直弧：从头顶劈到脚前
             int steps = 26;
             for (int i = 0; i <= steps; i++) {
                 double t = i / (double) steps;
@@ -354,7 +286,6 @@ public final class ResistVfx {
             world.spawnParticle(Particle.FLASH, eye.clone().add(flat.clone().multiply(2.4d)).add(0d, 0.4d, 0d),
                     1, 0d, 0d, 0d, 0d, FLASH_WHITE);
         } else {
-            //水平弧：半圆扫击
             int steps = 30;
             double sign = stage == 1 ? 1d : -1d;
             for (int i = 0; i <= steps; i++) {
@@ -364,7 +295,6 @@ public final class ResistVfx {
                         .add(side.clone().multiply(Math.sin(angle) * radius));
                 Location p = eye.clone().add(offset).add(0d, -0.35d, 0d);
                 world.spawnParticle(Particle.DUST, p, 2, 0.06d, 0.06d, 0.06d, 0d, i % 4 == 0 ? GRAY : WHITE);
-                //大量单个爆炸粒子模拟剑气（需求 2）
                 world.spawnParticle(Particle.EXPLOSION, p, 1, 0.2d, 0.2d, 0.2d, 0d);
                 if (i % 3 == 0) {
                     world.spawnParticle(Particle.FIREWORK, p, 1, 0.25d, 0.25d, 0.25d, 0.03d);
@@ -376,7 +306,6 @@ public final class ResistVfx {
                     world.spawnParticle(Particle.SWEEP_ATTACK, p, 1, 0d, 0d, 0d, 0d);
                 }
             }
-            //刀身中线：一道更亮的紫白
             for (int i = 0; i <= 18; i++) {
                 double t = i / 18d;
                 Location p = eye.clone().add(flat.clone().multiply(radius * t)).add(0d, 0.2d, 0d);
@@ -388,7 +317,6 @@ public final class ResistVfx {
                 new Particle.DustTransition(Color.fromRGB(255, 255, 255), Color.fromRGB(120, 120, 135), 1.1f));
     }
 
-    /** 命中：白闪 + 紫色火星 + 灰黑烟 + 小环。 */
     public static void conquestHit(World world, Location at, int stage) {
         if (world == null || at == null) {
             return;
@@ -404,12 +332,8 @@ public final class ResistVfx {
         ring(world, at.clone().add(0d, 0.5d, 0d), 1.1d, 14, PURPLE);
     }
 
-    // ───────── 三技能：被欺压者的咆哮 ─────────
+    // ===== 被欺压者的咆哮 =====
 
-    /**
-     * **大招引导期间的竖向范围圈**（2026-10-18 需求 8）：以突进方向为轴，
-     * 画自身（路径半径 5）、前方 15 格（路径半径 5）、前方 30 格（落点半径 10）三道竖圈。
-     */
     public static void rampageRangeHint(World world, Location center, Vector dir, int phase) {
         if (world == null || center == null || dir == null) {
             return;
@@ -437,7 +361,6 @@ public final class ResistVfx {
         }
     }
 
-    /** 引导：脚下地面裂开般的白灰收束 + 偶发紫。 */
     public static void rampageCharge(World world, Location center, int tick) {
         if (world == null || center == null) {
             return;
@@ -453,7 +376,6 @@ public final class ResistVfx {
         }
     }
 
-    /** 突进尾迹：白灰拖尾 + 紫色电光。 */
     public static void rampageTrail(World world, Location at) {
         if (world == null || at == null) {
             return;
@@ -466,14 +388,10 @@ public final class ResistVfx {
         }
     }
 
-    /** 落点：多层冲击环 + 白闪 + 灰黑烟柱 + 竖直菱形（保留旧签名）。 */
     public static void rampageLanding(World world, Location center, double radius) {
         rampageLanding(world, center, radius, new Vector(0d, 0d, 1d));
     }
 
-    /**
-     * 落点（带突进方向）：在旧版基础上追加**大量单爆炸粒子**与**沿方向的竖向圈**（需求 8）。
-     */
     public static void rampageLanding(World world, Location center, double radius, Vector dir) {
         if (world == null || center == null) {
             return;
@@ -494,11 +412,9 @@ public final class ResistVfx {
             verticalDiamond(world, center.clone().add(spoke.clone().multiply(2.2d)), spoke, 1.2d, 3.2d);
         }
 
-        //需求 8：大量单个白色爆炸粒子
         world.spawnParticle(Particle.EXPLOSION, center, 60, radius * 0.75d, 1.2d, radius * 0.75d, 0d);
         world.spawnParticle(Particle.FIREWORK, center, 24, radius * 0.7d, 1.0d, radius * 0.7d, 0.03d);
 
-        //需求 8：沿突进方向的竖向圈（0/3/6/9 格，半径 3/5/7/9）
         Vector flat = dir == null ? new Vector(0d, 0d, 1d)
                 : new Vector(dir.getX(), 0d, dir.getZ());
         if (flat.lengthSquared() < 1.0E-6d) {
@@ -513,11 +429,8 @@ public final class ResistVfx {
         }
     }
 
-    // ───────── 被动：斗争层数 ─────────
+    // ===== 斗争被动 =====
 
-    /**
-     * 绕身缓慢旋绕的暴击粒子（每 5 层一枚，最多 8 枚；刻意压低高度、拉大半径以免遮挡视线）。
-     */
     public static void struggleOrbit(World world, Location center, int count, int phase) {
         if (world == null || center == null) {
             return;
@@ -525,8 +438,8 @@ public final class ResistVfx {
         int n = Math.max(0, Math.min(count, 8));
         for (int i = 0; i < n; i++) {
             double a = phase * 0.045d + i * (Math.PI * 2d / Math.max(1, n));
-            double r = 0.95d + 0.05d * i;          //逐个向外一点，避免叠在一起
-            double y = 0.70d + 0.11d * i;          //逐个叠高，但最高 1.47 格（低于眼睛，不挡视线）
+            double r = 0.95d + 0.05d * i;          
+            double y = 0.70d + 0.11d * i;          
             Location p = center.clone().add(Math.cos(a) * r, y, Math.sin(a) * r);
             world.spawnParticle(Particle.CRIT, p, 1, 0d, 0d, 0d, 0d);
             if (i % 3 == 0) {
@@ -535,11 +448,6 @@ public final class ResistVfx {
         }
     }
 
-    /**
-     * 40 层的**身后双层圆环**：白外圈 + 灰内圈，垂直立于背后（不挡正前方视线）。
-     *
-     * @param flash 每 2 秒的扩张闪动
-     */
     public static void struggleRing(World world, Location center, float yaw, int phase, boolean flash) {
         if (world == null || center == null) {
             return;
@@ -559,7 +467,6 @@ public final class ResistVfx {
         }
     }
 
-    /** 普攻「裂地」巨剑落地：小地面白圈 + 白闪 + 单爆炸 + 烟（不做大范围边缘爆炸）。 */
     public static void slamImpact(World world, Location at) {
         if (world == null || at == null) {
             return;
@@ -571,9 +478,8 @@ public final class ResistVfx {
         world.spawnParticle(Particle.LARGE_SMOKE, at, 8, 0.5d, 0.3d, 0.5d, 0.02d);
     }
 
-    // ───────── 几何工具 ─────────
+    // ===== 几何工具 =====
 
-    /** 水平朝上的圆环。 */
     private static void ring(World world, Location center, double radius, int points, Particle.DustOptions dust) {
         for (int i = 0; i < points; i++) {
             double a = i * (Math.PI * 2d / points);
@@ -582,7 +488,6 @@ public final class ResistVfx {
         }
     }
 
-    /** 任意平面圆环（basisA / basisB 为平面内两正交单位向量）。 */
     private static void drawRing(World world, Location center, Vector basisA, Vector basisB,
                                  double radius, int points, Particle.DustOptions dust) {
         for (int i = 0; i < points; i++) {
@@ -593,11 +498,9 @@ public final class ResistVfx {
         }
     }
 
-    /** 竖直菱形（"巨剑/压迫感"的几何形）。 */
     private static void verticalDiamond(World world, Location base, Vector dir, double halfWidth, double height) {
         Vector right = new Vector(-dir.getZ(), 0d, dir.getX()).normalize();
         int points = 3;
-        // 上尖 → 右 → 下尖 → 左 → 回上
         Vector[] corners = new Vector[]{
                 new Vector(0d, height, 0d),
                 right.clone().multiply(halfWidth).add(new Vector(0d, height * 0.5d, 0d)),
@@ -616,7 +519,6 @@ public final class ResistVfx {
         }
     }
 
-    /** 与方向正交的水平侧向量。 */
     private static Vector perpendicular(Vector dir) {
         Vector flat = new Vector(dir.getX(), 0d, dir.getZ());
         if (flat.lengthSquared() < 1.0E-6d) {

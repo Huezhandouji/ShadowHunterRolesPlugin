@@ -18,31 +18,16 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「绯红渡鸦 · 林晨霜」的**离线纯函数闸门**。
- *
- * <h2>为什么单测只打纯函数</h2>
- * 本角色的绝大多数逻辑要 Bukkit 运行环境（活玩家、活世界、真粒子）。真正会**静默出错**、
- * 且**只能在离线被抓住**的，是那批"被抽出来的纯函数"：悬停的水平 / 垂直速度、
- * 双击空格的边沿判据、按蹲下落的加速曲线、跃起的放松判据、落地冲击的高度边界、
- * 机动充能的闸门、锁定轮转的取模、锁定闪烁的节拍、阶段迁移表、俯冲落点的外推、
- * 弹药→耐久的换算、装备属性的换算。它们写错时**都不报错**，只是"手感不对 / 数值差一点"。
- *
- * <h2>★ 离线测试必须先装 KeyFactory 桩</h2>
- * 本测试类会加载 {@link RavenEquipmentsPassive} / {@link RavenRevolverMainWeapon}，
- * 两者的 {@code static final NamespacedKey} 走 {@code KeyFactory.Registry.of(...)}；
- * 没人 install 时抛 {@code IllegalStateException}，而 **JVM 会缓存类初始化失败**
- * ⇒ 之后碰它们的代码全变 {@code NoClassDefFoundError}（症状极隐蔽）。
- */
+/** 校验「绯红渡鸦」的浮空机动、落点标记、锁定轮转、左轮弹药、三技能、装备属性与随机区间纯函数。 */
 public class RavenMechanicsTest {
 
-    /** 离线测试基设：先装一个最小 {@code KeyFactory} 桩（幂等）。 */
+    /** 离线测试前安装最小 {@code KeyFactory} 桩。 */
     @BeforeClass
     public static void installKeyFactoryStub() {
         KeyFactory.Registry.install(key -> new NamespacedKey("shadowhunterroles", key));
     }
 
-    // ───────── 浮空机动：垂直速度 ─────────
+    // ===== 浮空垂直速度 =====
 
     @Test
     public void 悬停_什么都不按是真悬停() {
@@ -59,8 +44,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 悬停_按蹲键是加速下落而不是解除悬停() {
-        //★ 2026-10-11 第二轮口径：按蹲**不结束悬停**（否则战斗中随手按 Shift 就会掉出浮空），
-        //  它只让垂直速度向下、且越久越快；降到地面由"触地"那条路径结束悬停
         double first = RavenAirMobilityPassive.hoverVerticalVelocity(false, true, 0);
         double later = RavenAirMobilityPassive.hoverVerticalVelocity(false, true, 12);
         assertTrue("按蹲必须向下，实际 = " + first, first < 0d);
@@ -79,13 +62,12 @@ public class RavenMechanicsTest {
 
     @Test
     public void 悬停_垂直速度三个分支穷举() {
-        //跳 → 升；蹲 → 降；都不按 → 停。三态互斥、且"停"是精确 0
         assertTrue(RavenAirMobilityPassive.hoverVerticalVelocity(true, false, 0) > 0d);
         assertTrue(RavenAirMobilityPassive.hoverVerticalVelocity(false, true, 0) < 0d);
         assertEquals(0d, RavenAirMobilityPassive.hoverVerticalVelocity(false, false, 5), 1.0E-9d);
     }
 
-    // ───────── 悬停水平速度（2026-10-11 提速 3 倍 + 无状态算法）─────────
+    // ===== 悬停水平速度 =====
 
     @Test
     public void 悬停水平_不按方向键就停住() {
@@ -96,7 +78,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 悬停水平_朝向0度时前进朝正Z() {
-        //yaw 0 = 南（+Z）：前进键 ⇒ +Z
         Vector v = RavenAirMobilityPassive.hoverHorizontalVelocity(1, 0, 0d,
                 RavenAirMobilityPassive.HOVER_HORIZONTAL_SPEED);
         assertEquals("前进必须走 +Z", 1d,
@@ -106,7 +87,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 悬停水平_朝向0度时左移朝正X() {
-        //yaw 0 = 南（+Z）：面朝南时左手边是东（+X）
         Vector v = RavenAirMobilityPassive.hoverHorizontalVelocity(0, 1, 0d,
                 RavenAirMobilityPassive.HOVER_HORIZONTAL_SPEED);
         assertEquals("左移必须走 +X", 1d,
@@ -123,7 +103,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 悬停水平_幅度恒等于常量且不会自乘放大() {
-        //★ 这是"无状态算法"要守住的性质：同样的输入永远给同样的输出
         double speed = RavenAirMobilityPassive.HOVER_HORIZONTAL_SPEED;
         Vector first = RavenAirMobilityPassive.hoverHorizontalVelocity(1, 0, 45d, speed);
         Vector second = RavenAirMobilityPassive.hoverHorizontalVelocity(1, 0, 45d, speed);
@@ -140,7 +119,7 @@ public class RavenMechanicsTest {
                 RavenAirMobilityPassive.HOVER_HORIZONTAL_SPEED, 1.0E-9d);
     }
 
-    // ───────── 双击空格 / 按蹲快速下落（2026-10-11 新增）─────────
+    // ===== 双击空格与快速下落 =====
 
     @Test
     public void 双击空格_窗口内算双击() {
@@ -174,7 +153,7 @@ public class RavenMechanicsTest {
                 RavenAirMobilityPassive.fastFallSink(0), 1.0E-9d);
     }
 
-    // ───────── 跃起判定（2026-10-11 放松）─────────
+    // ===== 跃起判定 =====
 
     @Test
     public void 跃起判定_身下一点五格内有方块即可() {
@@ -187,17 +166,14 @@ public class RavenMechanicsTest {
 
     @Test
     public void 跃起判定_比旧口径更宽松() {
-        //★ 反证：旧口径 = 「正下方那一格必须实心」⇒ 离地 0.2 格 / 站在半砖上时判不出来
-        //  ——这正是"右键有时候不灵敏"的根因；新口径必须在这种情形通过
         assertTrue("新口径在「离地一点点」时必须通过",
                 RavenAirMobilityPassive.canTakeOff(false, 0.2d));
     }
 
-    // ───────── 浮空进度条（2026-10-11："少一秒就 ■■□"）─────────
+    // ===== 浮空进度条 =====
 
     @Test
     public void 浮空进度条_少一秒就少一格() {
-        //需求原话："用 ■■■ 的进度条来显示，少一秒就 ■■□"
         assertEquals("满 3.5 秒 ⇒ ■■■", "■■■", RavenAirMobilityPassive.hoverBar(70));
         assertEquals("剩 2.5 秒 ⇒ ■■□", "■■□", RavenAirMobilityPassive.hoverBar(50));
         assertEquals("剩 1.5 秒 ⇒ ■□□", "■□□", RavenAirMobilityPassive.hoverBar(30));
@@ -226,11 +202,10 @@ public class RavenMechanicsTest {
                 RavenAirMobilityPassive.hoverBar(9999).length());
     }
 
-    // ───────── 大招落点标记的显示门限（2026-10-11）─────────
+    // ===== 大招落点显示门限 =====
 
     @Test
     public void 大招落点标记_只有冷却走完且可释放才显示() {
-        //需求原话："应该是冷却完全可以释放时，此技能才能手持显现落地位置"
         assertTrue("手持 + 没冷却 + 可释放 ⇒ 显示",
                 RavenSomersaultSkill.shouldShowLandingMarker(true, false, true));
         assertFalse("没拿在手上 ⇒ 不显示",
@@ -243,7 +218,7 @@ public class RavenMechanicsTest {
                 RavenSomersaultSkill.shouldShowLandingMarker(false, true, false));
     }
 
-    // ───────── 浮空机动：常量语义 ─────────
+    // ===== 浮空常量 =====
 
     @Test
     public void 浮空持续时长是三点五秒() {
@@ -267,7 +242,7 @@ public class RavenMechanicsTest {
                 20, RavenAirMobilityPassive.AIR_DASH_INTERVAL_TICKS);
     }
 
-    // ───────── 落地冲击 ─────────
+    // ===== 落地冲击 =====
 
     @Test
     public void 落地冲击_一米五及以上才触发() {
@@ -288,7 +263,7 @@ public class RavenMechanicsTest {
                 RavenAirMobilityPassive.LANDING_IMPACT_KNOCKBACK > 0d);
     }
 
-    // ───────── 机动充能：不该白扣能量 ─────────
+    // ===== 机动充能 =====
 
     @Test
     public void 充能_满仓时不该消耗能量() {
@@ -303,7 +278,7 @@ public class RavenMechanicsTest {
         assertFalse("2 层 + 能量 0 ⇒ 不充", RavenAirMobilityPassive.shouldRegenCharge(2, 3, 0));
     }
 
-    // ───────── 落地的几何判据 ─────────
+    // ===== 落地几何判定 =====
 
     @Test
     public void 触地判据_贴着地面才算() {
@@ -316,9 +291,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 触地判据_阈值必须比整格判据更紧() {
-        //★ 反证：整格判据（脚空 + 下方实心）在离地 ~1 格时就成立
-        //  ⇒ 用离地 0.9 的姿态进入浮空会被立刻判成落地（浮空瞬间消失）
-        //  新判据必须把 0.9 判成"未触地"，否则这条修复就白做了
         assertFalse("离地 0.9 格 ⇒ 未触地（否则浮空会瞬间消失）",
                 RavenAirMobilityPassive.isTouchingGround(0.9d));
         assertTrue("阈值本身必须小于 1 格（整格判据的松紧度）",
@@ -329,7 +301,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 地面扫描_找到实心方块取顶面() {
-        //方块占 [by, by+1) ⇒ 顶面 = by + 1；从 100 往下扫，第一个实心在 95 ⇒ 96
         assertEquals(96d, RavenAirMobilityPassive.groundLevelY(100, -64, by -> by <= 95), 1.0E-9d);
     }
 
@@ -339,7 +310,7 @@ public class RavenMechanicsTest {
                 -64d, RavenAirMobilityPassive.groundLevelY(100, -64, by -> false), 1.0E-9d);
     }
 
-    // ───────── 锁定：轮转 / 视锥 / 闪烁 ─────────
+    // ===== 锁定轮转与视锥 =====
 
     @Test
     public void 锁定轮转_三人以内按序取() {
@@ -411,7 +382,7 @@ public class RavenMechanicsTest {
         assertEquals("负数请求 ⇒ 0", 0, RavenRevolverMainWeapon.shotsAffordable(-1, 6));
     }
 
-    // ───────── 主武器：射击 / 弹药 / 耐久 ─────────
+    // ===== 主武器与弹药 =====
 
     @Test
     public void 弹药回复_满仓或能量不足都不回复() {
@@ -423,7 +394,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 弹药相关的耗能都改为三() {
-        //需求 2026-10-11：自动回复一颗 2 → 3；随后换弹每发 2 → 3
         assertEquals("自动回复 1 枚 = 3 能量",
                 3, RavenRevolverMainWeapon.AMMO_REGEN_ENERGY_COST);
         assertEquals("地面换弹每发 = 3 能量",
@@ -437,7 +407,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 装备_能量低于五十时速度消失() {
-        //需求 2026-10-11："当能量低于 50 时，角色速度 2 消失"
         assertEquals("门槛就是 50", 50, RavenEquipmentsPassive.SPEED_ENERGY_THRESHOLD);
         assertFalse("49 ⇒ 低于门槛 ⇒ 没有速度",
                 RavenEquipmentsPassive.shouldHavePermanentSpeed(49));
@@ -457,7 +426,7 @@ public class RavenMechanicsTest {
 
     @Test
     public void 耐久表达弹药_满弹不掉耐久空仓掉到极限() {
-        int max = 465;      //原版弩的耐久上限
+        int max = 465;      
         assertEquals("满弹 ⇒ 伤害 0（耐久条满）", 0, RavenRevolverMainWeapon.ammoDamage(6, 6, max));
         assertEquals("空仓 ⇒ 伤害 = 上限 − 1（取上限会被当成已损坏）",
                 max - 1, RavenRevolverMainWeapon.ammoDamage(0, 6, max));
@@ -528,7 +497,7 @@ public class RavenMechanicsTest {
                 1.0E-9d);
     }
 
-    // ───────── 技能一：升空突袭 ─────────
+    // ===== 一技能升空突袭 =====
 
     @Test
     public void 升空突袭_地面形态方向是斜上方45度() {
@@ -550,7 +519,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 升空突袭_浮空形态是向前四格向上两格() {
-        //需求 2026-10-11："向视角斜上方 0.2S 内单纯突进 4 格【向前 4 格，向上 2 格】"
         Vector step = RavenSkyStrikeSkill.hoverDashStep(new Vector(0d, -1d, 1d));
         assertEquals("每刻向前 = 4 / 4 = 1 格",
                 RavenSkyStrikeSkill.HOVER_DASH_FORWARD / RavenSkyStrikeSkill.DASH_TICKS,
@@ -577,8 +545,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 升空突袭_空中使用也要刷新浮空时间() {
-        //需求 2026-10-11："一技能在空中使用也会刷新浮空时间"
-        //★ 旧版条件是「!已在悬停 && 在空中」⇒ 已经在悬停时什么都不做（不刷新）
         assertEquals("在空中且已在悬停 ⇒ 刷新（旧版这里什么都不做）",
                 RavenSkyStrikeSkill.HoverAction.REFRESH,
                 RavenSkyStrikeSkill.hoverActionAfterFly(true, true));
@@ -595,7 +561,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 升空突袭_只有地面形态附带击退() {
-        //需求 2026-10-11："地面使用 1 技能会对敌人造成击退效果"
         assertTrue("地面形态必须有击退", RavenSkyStrikeSkill.pathKnockback(false) > 0d);
         assertEquals("击退强度就是常量",
                 RavenSkyStrikeSkill.PATH_KNOCKBACK, RavenSkyStrikeSkill.pathKnockback(false), 1.0E-9d);
@@ -611,7 +576,7 @@ public class RavenMechanicsTest {
         assertEquals("位移耗时 0.2 秒 ⇒ 4 刻", 4, RavenSkyStrikeSkill.DASH_TICKS);
     }
 
-    // ───────── 技能二：死亡之眼 ─────────
+    // ===== 二技能死亡之眼 =====
 
     @Test
     public void 死亡之眼_跃起高度() {
@@ -634,21 +599,18 @@ public class RavenMechanicsTest {
         assertEquals("每发回血 2 点", 2d, RavenDeathEyeSkill.LIFE_STEAL_HEAL, 1.0E-9d);
     }
 
-    // ───────── 技能三：涅斯捷罗夫筋斗 ─────────
+    // ===== 三技能涅斯捷罗夫筋斗 =====
 
     @Test
     public void 筋斗_阶段迁移表穷举() {
-        //IDLE：浮空 ⇒ 直接俯冲（不再跃起）；地面 ⇒ 先跃起
         assertEquals(RavenSomersaultSkill.Phase.RISE,
                 RavenSomersaultSkill.nextPhase(RavenSomersaultSkill.Phase.IDLE, false));
         assertEquals(RavenSomersaultSkill.Phase.DIVE,
                 RavenSomersaultSkill.nextPhase(RavenSomersaultSkill.Phase.IDLE, true));
-        //RISE ⇒ DIVE（与是否浮空无关）
         assertEquals(RavenSomersaultSkill.Phase.DIVE,
                 RavenSomersaultSkill.nextPhase(RavenSomersaultSkill.Phase.RISE, false));
         assertEquals(RavenSomersaultSkill.Phase.DIVE,
                 RavenSomersaultSkill.nextPhase(RavenSomersaultSkill.Phase.RISE, true));
-        //DIVE ⇒ IDLE（收工）
         assertEquals(RavenSomersaultSkill.Phase.IDLE,
                 RavenSomersaultSkill.nextPhase(RavenSomersaultSkill.Phase.DIVE, false));
         assertEquals(RavenSomersaultSkill.Phase.IDLE,
@@ -659,7 +621,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_跃起后的高度按形态取值() {
-        //需求："自己当前的跃起后的高度"，括注"【浮空状态就是当前高度】"
         assertEquals("地面形态 ⇒ 当前高度 + 跃起 12 格", 64d + 12d,
                 RavenSomersaultSkill.apexYFor(64d, false), 1.0E-9d);
         assertEquals("浮空形态 ⇒ 就是当前高度（不再加跃起量）", 64d,
@@ -672,8 +633,7 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_落点高度门限是跃起后高度减三() {
-        //需求："此不可穿越方块高度是否高于或等于自己当前的跃起后的高度减少 3 格？不是则…作为落点"
-        double apex = 76d;      //则门限 = 73
+        double apex = 76d;      
         assertTrue("顶面 70（低于 73）⇒ 可以落",
                 RavenSomersaultSkill.isLandable(70d, apex));
         assertTrue("顶面刚好 72.9 ⇒ 可以落",
@@ -688,7 +648,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_落点上方必须有净空() {
-        //需求："此不可穿越方块上两格有无不可穿越方块？无，则再进行判定"
         assertTrue("上方两格都可穿越 ⇒ 有净空", RavenSomersaultSkill.hasHeadroom(true, true));
         assertFalse("紧邻上方那一格不可穿越 ⇒ 没净空",
                 RavenSomersaultSkill.hasHeadroom(false, true));
@@ -699,7 +658,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_垂足不得高于自己六格() {
-        //需求："垂足不可高于自己 6 个格子"
         assertTrue("垂足低于自己 ⇒ 可以", RavenSomersaultSkill.isFootAcceptable(60d, 70d));
         assertTrue("垂足刚好高自己 6 格 ⇒ 可以（边界）",
                 RavenSomersaultSkill.isFootAcceptable(76d, 70d));
@@ -719,8 +677,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_撞墙必须转入就地砸地_不能冻在半空() {
-        //★ "向高处位移会卡墙"的根因：旧实现撞墙只"停在原地"，而"到位"判据仍为假
-        //  ⇒ 看门狗计数永远不加 ⇒ 玩家被永久冻结
         assertEquals("撞墙 ⇒ 必须转下坠（否则永久冻结）",
                 RavenSomersaultSkill.DiveAction.PLUNGE,
                 RavenSomersaultSkill.diveAction(false, false, true));
@@ -740,7 +696,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_十秒之后不再尝试突进() {
-        //需求："大招最长持续 10S，超过 10S 则不会再尝试去突进，而是就地进行砸地操作"
         assertEquals("10 秒 ⇒ 200 刻", 200, RavenSomersaultSkill.MAX_FLIGHT_TICKS);
         assertEquals("10 秒 = 20 刻/秒 × 10",
                 200, 20 * 10);
@@ -752,7 +707,6 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_击飞冲量总是向上且水平外推() {
-        //需求 2026-10-11："大招会击飞附近的敌人"
         Vector straight = RavenSomersaultSkill.launchVelocity(0d, 0d);
         assertEquals("与落点重合 ⇒ 仍然向上",
                 RavenSomersaultSkill.LAUNCH_UP, straight.getY(), 1.0E-9d);
@@ -784,7 +738,7 @@ public class RavenMechanicsTest {
                 RavenSomersaultSkill.HOVER_STUN_TICKS > RavenSomersaultSkill.GROUND_STUN_TICKS);
     }
 
-    // ───────── 装备：属性增量 ─────────
+    // ===== 装备属性 =====
 
     @Test
     public void 装备_护甲增量把原版基础补到五() {
@@ -826,7 +780,7 @@ public class RavenMechanicsTest {
                 1, RavenEquipmentsPassive.SPEED_AMPLIFIER);
     }
 
-    // ───────── 随机区间：闭区间 ─────────
+    // ===== 闭区间随机 =====
 
     @Test
     public void 随机区间_两端都能取到() {
@@ -862,13 +816,10 @@ public class RavenMechanicsTest {
         }
     }
 
-    // ───────── 空中机动：挂起标志必须能开能关（2026-10-11 真 BUG 的回归）─────────
+    // ===== 主动机动挂起标志 =====
 
     @Test
     public void 空中机动挂起标志必须能开能关() {
-        //★ 回归：旧版主武器用「前冲剩余刻数 > 0」判收尾，而收尾恰好发生在"刚减到 0"之后
-        //  ⇒ 判据永远为假 ⇒ 被动的挂起标志永远清不掉 ⇒ 悬停的物理与超时判定被永久挂起
-        //  （表现：用一次主动机动后，浮空状态再也掉不下来、也不会超时）
         RavenAirMobilityPassive passive = new RavenAirMobilityPassive(
                 RavenAirMobilityPassive.ID,
                 new com.shadowHunterRolesPlugin.core.ports.ComponentServicesPort(null, null, null),

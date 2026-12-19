@@ -17,26 +17,18 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「抗争」的离线机制契约（不碰 Bukkit）。
- *
- * <p>钉住：剑气伤害表、档位表、消退节拍、三个技能的半径/倍率/速度、语音字数与风格。
- */
+/** 校验「抗争」的剑气伤害与档位消退、三技能数值、巨剑挥砍几何及语音契约。 */
 public class ResistMechanicsTest {
 
-    /**
-     * ★ 必须装 KeyFactory 桩：{@code ResistFov} 有 {@code static final NamespacedKey}，
-     * 类初始化会调 {@code KeyFactory.Registry.of(...)}；不装桩 ⇒ {@code ExceptionInInitializerError}，
-     * 且<b>失败会被 JVM 缓存</b>（同 §4 铁律）。此处不能依赖"别的测试类先跑过"。
-     */
+    /** 离线测试前安装最小 {@code KeyFactory} 桩。 */
     @BeforeClass
     public static void installKeyFactoryStub() {
         KeyFactory.Registry.install(key -> new NamespacedKey("shadowhunterroles", key));
     }
 
-    // ───────── 被动：剑气 / 档位 / 消退 ─────────
+    // ===== 被动剑气与消退 =====
 
-    /** 剑气物理：10 基础，5 秒 +5，35 秒再 +5。 */
+    /** 剑气物理加成按 10 基础、5 秒加 5、35 秒再加 5 递增。 */
     @Test
     public void swordQiPhysicalTable() {
         assertEquals(10, ResistStrugglePassive.swordQiPhysicalAt(0));
@@ -47,7 +39,7 @@ public class ResistMechanicsTest {
         assertEquals(20, ResistStrugglePassive.swordQiPhysicalAt(999));
     }
 
-    /** 档位：每 5 秒一档，8 档封顶（40 秒）。 */
+    /** 剑气每 5 秒升一档，8 档封顶。 */
     @Test
     public void tierTable() {
         assertEquals(0, ResistStrugglePassive.tierAt(0));
@@ -58,7 +50,7 @@ public class ResistMechanicsTest {
         assertEquals("40 秒后不再加粒子 / 音效", 8, ResistStrugglePassive.tierAt(999));
     }
 
-    /** 消退：10 秒（200 刻）起算，每 0.2 秒（4 刻）一层；掉刻按总时长补。 */
+    /** 剑气 10 秒后开始每 0.2 秒消退一层，掉刻按总时长补算。 */
     @Test
     public void decaySchedule() {
         assertEquals(0, ResistStrugglePassive.decayStepsAt(199));
@@ -68,13 +60,13 @@ public class ResistMechanicsTest {
         assertEquals("0.1 秒一层：80 刻退 40 层", 1 + 40, ResistStrugglePassive.decayStepsAt(200 + 40 * 2));
     }
 
-    /** 需求常量逐条对齐。 */
+    /** 校验被动基础数值与冷却加速常量。 */
     @Test
     public void passiveConstants() {
         assertEquals(999, ResistStrugglePassive.MAX_SECONDS);
-        assertEquals(200, ResistStrugglePassive.COMBAT_IDLE_TICKS);   //10 秒
-        assertEquals(2, ResistStrugglePassive.DECAY_INTERVAL_TICKS);  //0.1 秒（2026-10-19 调快）
-        assertEquals(4, ResistStrugglePassive.CD_ACCEL_TICKS);        //0.2 秒/秒（不受消退影响）
+        assertEquals(200, ResistStrugglePassive.COMBAT_IDLE_TICKS);   
+        assertEquals(2, ResistStrugglePassive.DECAY_INTERVAL_TICKS);  
+        assertEquals(4, ResistStrugglePassive.CD_ACCEL_TICKS);        
         assertEquals(8, ResistStrugglePassive.MAX_ORBIT_PARTICLES);
         assertEquals(3, ResistStrugglePassive.SWORD_QI_SPECIAL_MIN);
         assertEquals(6, ResistStrugglePassive.SWORD_QI_SPECIAL_MAX);
@@ -82,7 +74,7 @@ public class ResistMechanicsTest {
         assertFalse(ResistStrugglePassive.reached(9, 10));
     }
 
-    // ───────── 主武器 ─────────
+    // ===== 主武器 =====
 
     @Test
     public void weaponNumbers() {
@@ -92,11 +84,11 @@ public class ResistMechanicsTest {
         assertEquals("▓抗争▓", ResistMainWeapon.WEAPON_NAME);
     }
 
-    // ───────── 三个主动 ─────────
+    // ===== 主动技能与巨剑几何 =====
 
     @Test
     public void roarNumbers() {
-        assertEquals(200, ResistRoarSkill.COOLDOWN_TICKS);   //10 秒
+        assertEquals(200, ResistRoarSkill.COOLDOWN_TICKS);   
         assertEquals(6.0d, ResistRoarSkill.RADIUS, 1.0E-9d);
         assertEquals(5.0d, ResistRoarSkill.PHYSICAL, 1.0E-9d);
         assertEquals(3.0d, ResistRoarSkill.KNOCKBACK, 1.0E-9d);
@@ -106,7 +98,7 @@ public class ResistMechanicsTest {
 
     @Test
     public void conquestNumbers() {
-        assertEquals(300, ResistConquestSkill.COOLDOWN_TICKS);   //15 秒
+        assertEquals(300, ResistConquestSkill.COOLDOWN_TICKS);   
         assertEquals("0.5 秒引导", 10, ResistConquestSkill.CHANNEL_TICKS);
         assertEquals("0.4 秒间隔", 8, ResistConquestSkill.GAP_1_TICKS);
         assertEquals("0.7 秒间隔", 14, ResistConquestSkill.GAP_2_TICKS);
@@ -115,15 +107,15 @@ public class ResistMechanicsTest {
         assertEquals(1.5d, ResistConquestSkill.MULT_FIRST, 1.0E-9d);
         assertEquals(2.0d, ResistConquestSkill.MULT_FINAL, 1.0E-9d);
         assertEquals(2.0d, ResistConquestSkill.KNOCKBACK, 1.0E-9d);
-        assertEquals(2, ResistConquestSkill.SLAM_TICKS);          //0.1 秒
+        assertEquals(2, ResistConquestSkill.SLAM_TICKS);          
         assertEquals("80 格/秒 = 4 格/刻", 4.0d, ResistConquestSkill.SLAM_VELOCITY, 1.0E-9d);
         assertEquals(3, ResistConquestSkill.BATTLE_ADD);
-        assertEquals(20, ResistConquestSkill.SPEED_REWARD_TICKS); //1 秒速度 III
+        assertEquals(20, ResistConquestSkill.SPEED_REWARD_TICKS); 
     }
 
     @Test
     public void rampageNumbers() {
-        assertEquals(800, ResistRampageSkill.COOLDOWN_TICKS);   //40 秒
+        assertEquals(800, ResistRampageSkill.COOLDOWN_TICKS);   
         assertEquals("0.8 秒引导", 16, ResistRampageSkill.CHANNEL_TICKS);
         assertEquals("25 格/秒 = 1.25 格/刻", 1.25d, ResistRampageSkill.DASH_STEP, 1.0E-9d);
         assertEquals(30d, ResistRampageSkill.DASH_DISTANCE, 1.0E-9d);
@@ -138,7 +130,7 @@ public class ResistMechanicsTest {
         assertEquals(3, ResistRampageSkill.BATTLE_ADD);
     }
 
-    /** HUD：三位补零、无秒数后缀（需求 1）。 */
+    /** HUD 读数三位补零且不带秒数后缀。 */
     @Test
     public void hudFormat() {
         assertEquals("斗争// 000 //不停", ResistStrugglePassive.hudText(0));
@@ -146,7 +138,7 @@ public class ResistMechanicsTest {
         assertEquals("斗争// 999 //不停", ResistStrugglePassive.hudText(1234));
     }
 
-    /** 二技能的巨剑挥砍：时长 + 真实刀路参数（需求 7）。 */
+    /** 校验二技能巨剑挥砍时长与刀路参数。 */
     @Test
     public void swordSwingGeometry() {
         assertEquals(5, ResistSwordSwing.DURATION_TICKS);
@@ -154,7 +146,7 @@ public class ResistMechanicsTest {
         assertEquals("左右各 105°", 105.0d, ResistSwordSwing.SWING_ARC_DEGREES, 1.0E-9d);
     }
 
-    /** 消退节拍 0.1 秒一层；CD 减免仍是 0.2 秒/秒（两者解耦）。 */
+    /** 剑气消退节拍为 0.1 秒，冷却减免保持 0.2 秒每秒。 */
     @Test
     public void decayIsFasterThanCdAccel() {
         assertEquals("0.1 秒一层", 2, ResistStrugglePassive.DECAY_INTERVAL_TICKS);
@@ -163,7 +155,7 @@ public class ResistMechanicsTest {
                 ResistStrugglePassive.DECAY_INTERVAL_TICKS < ResistStrugglePassive.CD_ACCEL_TICKS);
     }
 
-    /** 语音播报节奏（2026-10-19 需求）：空闲 5 秒一判、30% 开口；受伤 20%。 */
+    /** 校验语音空闲与受伤播报间隔及触发概率。 */
     @Test
     public void voiceBroadcastCadence() {
         assertEquals("空闲周期 = 5 秒", 100, ResistFloatingTextComponent.IDLE_PERIOD_TICKS);
@@ -173,7 +165,7 @@ public class ResistMechanicsTest {
                 && ResistFloatingTextComponent.HURT_CHANCE < 1d);
     }
 
-    /** 解控判定小工具：只有"本来被控 + 解完干净"才算成功解控（2026-10-19 需求）。 */
+    /** 解控判定要求原本受控且解除后无残留控制。 */
     @Test
     public void controlClearVerdict() {
         int stunSlow = ResistControl.BIT_STUN | ResistControl.BIT_SLOWNESS;
@@ -187,14 +179,13 @@ public class ResistMechanicsTest {
         assertTrue(ResistControl.hasAnyControl(ResistControl.BIT_JUMP_LOCK));
         assertEquals("NONE", ResistControl.describe(0));
         assertEquals("STUN+SLOWNESS", ResistControl.describe(stunSlow));
-        //九个位互不重叠（同一玩家多控叠加时不会互相覆盖）
         int all = ResistControl.BIT_STUN | ResistControl.BIT_SILENCE | ResistControl.BIT_SLOWNESS
                 | ResistControl.BIT_JUMP_LOCK | ResistControl.BIT_BLINDNESS | ResistControl.BIT_DARKNESS
                 | ResistControl.BIT_WEAKNESS | ResistControl.BIT_FATIGUE | ResistControl.BIT_NAUSEA;
         assertEquals("9 个独立位", 9, Integer.bitCount(all));
     }
 
-    /** 一技能：0.3 秒引导（缓慢 IV）+ 巨剑上升约 1.7 倍速（2026-10-19 需求）。 */
+    /** 校验一技能引导时长与巨剑上升速度。 */
     @Test
     public void roarChannelAndSwordRise() {
         assertEquals("0.3 秒 = 6 刻", 6, ResistRoarSkill.CHANNEL_TICKS);
@@ -205,17 +196,14 @@ public class ResistMechanicsTest {
                 ResistRoarSkill.CONTROLLED_LINE_DELAY_TICKS);
     }
 
-    /** 普攻命中粒子高度下移（2026-10-19：不挡敌人上半身与准星）。 */
+    /** 普攻命中粒子高度下移以避免遮挡准星。 */
     @Test
     public void impactHeightLowered() {
         assertEquals("腰胯以下", 0.55d, ResistVfx.IMPACT_HEIGHT, 1.0E-9d);
         assertTrue("必须明显低于胸口高度", ResistVfx.IMPACT_HEIGHT < 0.8d);
     }
 
-    /**
-     * 二技能巨剑的摆平角（2026-10-18 23:02）：模型 45° 斜向 ⇒ 横向补 45° 才能让剑身水平
-     * （"补 45° 到正、再横向 90° 到水平" 合计 -45°，且必须作为**先应用**的旋转）。
-     */
+    /** 校验二技能巨剑挥砍的摆平旋转角参数。 */
     @Test
     public void swingBladeIsHorizontal() {
         assertEquals("绕 Z 轴 -45° = 45°斜 → 水平", -45.0d, ResistSwordSwing.BLADE_FLAT_DEGREES, 1.0E-9d);
@@ -223,17 +211,14 @@ public class ResistMechanicsTest {
                 ResistSwordSwing.BLADE_TWIST_DEGREES, 1.0E-9d);
     }
 
-    /** 前两刀绕垂直轴平挥、方向相反；第三刀是竖直抡砸（2026-10-18 22:40 需求 1）。 */
+    /** 前两刀绕垂直轴反向平挥，第三刀竖直抡砸。 */
     @Test
     public void swordSwingAxisRotation() {
-        //第 1 刀：右 → 左（-105 → +105）
         assertEquals(-105.0d, ResistSwordSwing.sweepAngleDegrees(1, 0d), 1.0E-9d);
         assertEquals(0.0d, ResistSwordSwing.sweepAngleDegrees(1, 0.5d), 1.0E-9d);
         assertEquals(105.0d, ResistSwordSwing.sweepAngleDegrees(1, 1d), 1.0E-9d);
-        //第 2 刀：左 → 右（反向）
         assertEquals(105.0d, ResistSwordSwing.sweepAngleDegrees(2, 0d), 1.0E-9d);
         assertEquals(-105.0d, ResistSwordSwing.sweepAngleDegrees(2, 1d), 1.0E-9d);
-        //第 3 刀：举过头顶 → 砸进地面
         assertEquals(85.0d, ResistSwordSwing.slamPitchDegrees(0d), 1.0E-9d);
         assertEquals(-88.0d, ResistSwordSwing.slamPitchDegrees(1d), 1.0E-9d);
         assertTrue("半程已抡到水平以下", ResistSwordSwing.slamPitchDegrees(0.5d) < 0d);
@@ -241,7 +226,7 @@ public class ResistMechanicsTest {
         assertTrue(ResistSwordSwing.isSlamStage(3));
     }
 
-    /** 三种剑气下标：只有「裂地砸落」触发巨剑砸落（需求 9）。 */
+    /** 仅裂地砸落剑气档位触发巨剑砸落。 */
     @Test
     public void swordQiVariants() {
         assertEquals(0, ResistMainWeapon.VARIANT_CRESCENT);
@@ -255,9 +240,9 @@ public class ResistMechanicsTest {
         assertEquals(0.85d, ResistFov.pulseAmount(), 1.0E-9d);
     }
 
-    // ───────── 语音 ─────────
+    // ===== 语音契约 =====
 
-    /** 每个时刻都有台词；全部 ≤24 字；一句不重。 */
+    /** 每个语音时刻均有不重复且不超过 24 字的台词。 */
     @Test
     public void voiceLinesAreCompleteAndShort() {
         ResistFloatingTextComponent voice = newVoice();
@@ -273,7 +258,7 @@ public class ResistMechanicsTest {
         assertTrue("台词总量应 ≥ 40 句", seen.size() >= 40);
     }
 
-    /** 三个技能点名的台词必须在库里（逐字）。 */
+    /** 技能触发的台词全部存在于词库中。 */
     @Test
     public void requiredSkillLinesExist() {
         Set<String> lines = new HashSet<>(ResistFloatingTextComponent.allLines());
@@ -288,7 +273,7 @@ public class ResistMechanicsTest {
         }
     }
 
-    /** 技能台词加粗 + 放大（白紫主题）。 */
+    /** 技能台词采用加粗放大白紫主题样式。 */
     @Test
     public void skillVoiceIsBoldAndLarge() {
         ResistFloatingTextComponent voice = newVoice();

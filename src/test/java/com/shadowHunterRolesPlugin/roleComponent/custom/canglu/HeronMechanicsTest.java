@@ -9,29 +9,16 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「苍鹭 Heron」的**离线纯函数闸门**。
- *
- * <h2>为什么只打纯函数</h2>
- * 本角色绝大多数逻辑要 Bukkit 运行环境（活玩家、活世界、真粒子）。真正会**静默出错**的是
- * 「旋律选取」的**存量回复闸门**：写错时不报错、也不崩，只是"满仓还白扣能量"或
- * "缺能也硬充"（资源被悄悄吃掉，手感还看不出来）。口径与
- * {@code AlbertThrustSkill} / {@code RavenAirMobilityPassive} 的同名函数一致。
- *
- * <h2>★ 离线测试必须先装 KeyFactory 桩</h2>
- * 本包组件里的 {@code static final NamespacedKey} 走 {@code KeyFactory.Registry.of(...)}；
- * 没人 install 时抛 {@code IllegalStateException}，而 **JVM 会缓存类初始化失败**
- * ⇒ 之后碰它们的代码全变 {@code NoClassDefFoundError}（症状极隐蔽）。口径同 {@code RavenMechanicsTest}。
- */
+/** 校验「苍鹭」的存量回复闸门、拉拽时限、双击蹲取消与主武器说明文案常量。 */
 public class HeronMechanicsTest {
 
-    /** 离线测试基设：先装一个最小 {@code KeyFactory} 桩（幂等）。 */
+    /** 离线测试前安装最小 {@code KeyFactory} 桩。 */
     @BeforeClass
     public static void installKeyFactoryStub() {
         KeyFactory.Registry.install(key -> new NamespacedKey("shadowhunterroles", key));
     }
 
-    // ───────── 旋律选取：存量回复的闸门 ─────────
+    // ===== 存量回复闸门 =====
 
     @Test
     public void 存量_满仓时不回复也不扣能量() {
@@ -57,9 +44,9 @@ public class HeronMechanicsTest {
                 HeronHookSkill.shouldRegenCharge(HeronHookSkill.MAX_CHARGES - 1, HeronHookSkill.MAX_CHARGES, 100));
     }
 
-    // ───────── 旋律选取：拉拽时限 + 双击蹲取消（2026-10-30 反馈修复）─────────
+    // ===== 拉拽时限与双击蹲取消 =====
 
-    /** 拉拽硬上限：正好 3 秒（60 刻）必须脱钩，不许被移动目标/卡墙拖成无限拉拽。 */
+    /** 拉拽时长上限为 60 刻，到期必须脱钩。 */
     @Test
     public void 拉拽_最长不超过3秒() {
         assertEquals("拉拽上限必须正好 3 秒", 60, HeronHookSkill.PULL_MAX_TICKS);
@@ -69,7 +56,7 @@ public class HeronMechanicsTest {
         assertTrue("超过 3 秒也一律脱钩（不累积、不续拉）", HeronHookSkill.shouldAbortPull(120));
     }
 
-    /** 双击蹲窗口：正好 0.15 秒（3 刻）内连按两次才取消；差 4 刻（0.2 秒）不算。 */
+    /** 双击蹲取消窗口为 3 刻，超出窗口不触发取消。 */
     @Test
     public void 双击蹲_窗口正好0点15秒() {
         assertEquals("窗口必须正好 3 刻 = 0.15 秒", 3, HeronHookSkill.DOUBLE_SNEAK_WINDOW_TICKS);
@@ -80,13 +67,7 @@ public class HeronMechanicsTest {
         assertFalse("时间倒流不算双击", HeronHookSkill.withinDoubleSneakWindow(13, 10));
     }
 
-    // ───────── 主武器备注：特殊值伤害口径必须与实际一致（2026-10-30 修）─────────
-
-    /**
-     * 主武器 lore 是玩家唯一能读到的"数值说明书"，它写错不会报错、只会让玩家按错的数字打。
-     * 这里把**特殊值伤害**与实际上限钉住：旧文案（12 特殊值 / 结算 4 灵魂伤害 / 护盾 / 12 SAN / 24 层）
-     * 全是过时口径，真值见 {@code HeronMainWeapon} 的 onAttack 与 {@code HeronTraumaPassive} 的常量。
-     */
+    /** 校验主武器说明文案中的特殊值伤害与上限数值与实现常量一致。 */
     @Test
     public void 主武器备注_特殊值伤害与实际一致() {
         StringBuilder lore = new StringBuilder();

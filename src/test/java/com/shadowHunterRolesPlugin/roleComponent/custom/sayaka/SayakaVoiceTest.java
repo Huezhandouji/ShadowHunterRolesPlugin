@@ -13,28 +13,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「芹泽沙耶香」语音库的**离线闸门**。
- *
- * <h2>它守的四条契约</h2>
- * <ol>
- *   <li><b>每个时刻都有台词</b> —— 漏一组 = 那个场合永远不说话（而且**不报错**，只是静默）；</li>
- *   <li><b>每句都放得进单段字数上限</b>（{@link TextUtil#MAX_CHARS} = 24）——
- *       超长的句子会被工具箱截断/拆段，玩家看到的是残句
- *       （注意：需求原句有一句 30 字，已按此上限**收编**为 22 字）；</li>
- *   <li><b>全部加粗、字号 ≥ {@value SayakaFloatingTextComponent#MIN_SCALE}、风格去重后 ≥ 10 种</b>；</li>
- *   <li><b>大招三段「一。二。三。」是三个不同时刻、三组不同台词</b> —— 否则"数拍"就白做了。</li>
- * </ol>
- *
- * <h2>做法</h2>
- * 用**同包探针子类**暴露 {@code protected} 钩子（工程既有手法，不必改生产可见性）；
- * 探针构造必须传 {@code new ComponentServicesPort(null, null, null)}（组件基类拒绝 null 服务集）。
- * ★ 本组件对其它组件的读取全部走 {@code findComponent}（服务集为空时回 {@code null}）
- * ⇒ 真的能离线构造。
- */
+/** 校验「芹泽沙耶香」语音库的时刻覆盖、单段字数上限、加粗放大与多风格约束及大招三段台词。 */
 public class SayakaVoiceTest {
 
-    /** 同包探针：把 {@code protected} 钩子转成可测的转发方法。 */
     private static final class VoiceProbe extends SayakaFloatingTextComponent {
 
         private VoiceProbe() {
@@ -62,7 +43,7 @@ public class SayakaVoiceTest {
 
     private static final VoiceProbe PROBE = new VoiceProbe();
 
-    // ───────── 契约一：每个时刻都有台词 ─────────
+    // ===== 时刻覆盖 =====
 
     @Test
     public void 每个时刻都有台词() {
@@ -75,7 +56,6 @@ public class SayakaVoiceTest {
 
     @Test
     public void 需求里的句子都在词库里() {
-        //从需求里逐栏各抽一句，钉住"确实收进来了"
         String[] mustHave = {
                 "今天天气不错。",
                 "影尘的味道……像铁锈，又像雨。挺奇怪的。",
@@ -106,7 +86,7 @@ public class SayakaVoiceTest {
         }
     }
 
-    // ───────── 契约二：每句都放得进单段上限 ─────────
+    // ===== 单段字数上限 =====
 
     @Test
     public void 每句都在单段字数上限内() {
@@ -126,7 +106,7 @@ public class SayakaVoiceTest {
         }
     }
 
-    // ───────── 契约三：加粗 / 字号 / 多种风格 ─────────
+    // ===== 加粗字号与多风格 =====
 
     @Test
     public void 全部时刻都加粗() {
@@ -171,7 +151,7 @@ public class SayakaVoiceTest {
         assertTrue("也要有克制的场合（不带特效）", effects.contains(false));
     }
 
-    // ───────── 契约四：大招三段「一。二。三。」互不相同 ─────────
+    // ===== 大招三段台词 =====
 
     @Test
     public void 大招三段数拍三组互不相同() {
@@ -188,14 +168,13 @@ public class SayakaVoiceTest {
 
     @Test
     public void 连斩三段各有独立时刻() {
-        // 首斩 / 刷新 / 收尾是三组不同的时刻常量（三个不同事件 ⇒ 不会同时触发抢节流）
         assertNotEquals(SayakaFloatingTextComponent.MOMENT_CHAIN_FIRST,
                 SayakaFloatingTextComponent.MOMENT_CHAIN_REFRESH);
         assertNotEquals(SayakaFloatingTextComponent.MOMENT_CHAIN_REFRESH,
                 SayakaFloatingTextComponent.MOMENT_CHAIN_FINAL);
     }
 
-    // ───────── 词库规模（如实反映"需求台词一句不落"） ─────────
+    // ===== 词库规模 =====
 
     @Test
     public void 台词总量与需求栏位对得上() {

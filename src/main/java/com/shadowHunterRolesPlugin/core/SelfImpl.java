@@ -5,7 +5,7 @@ import org.bukkit.entity.Player;
 
 import java.util.UUID;
 
-/** {@link SelfPort} 的独立适配器：每次现取玩家（不缓存引用）。 */
+/** {@link SelfPort} 的默认实现。 */
 final class SelfImpl implements SelfPort {
 
     private final RoleInstance owner;

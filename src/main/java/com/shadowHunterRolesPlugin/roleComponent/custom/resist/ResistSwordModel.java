@@ -15,22 +15,10 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * **四把巨型铁剑**（{@link ItemDisplay} 放大展示）。
- *
- * <p>为什么用展示实体：无碰撞箱、不参与伤害、不受重力，且可以逐刻改位置/缩放做出
- * "从地底拔出 → 悬停 → 落回地面消散"的动画；工程先例 = 苍鹭抓钩头的
- * {@link ItemDisplay}（同目录 {@code HeronHookSkill}）。
- *
- * <p>生命周期由技能每刻调 {@link #tick()} 推进；技能 {@code stop()} / 玩家死亡时必须调
- * {@link #remove()} —— 展示实体是**世界实体**，不在框架资源表里，漏删会永久残留。
- */
+/** 「抗争」的巨型铁剑展示实体组，驱动多把 {@link ItemDisplay} 巨剑完成破土、悬停与回落动画，停用或死亡时须调用 {@link #remove()} 回收实体。 */
 public final class ResistSwordModel {
 
-    /**
-     * 剑竖直向上所需的左旋：铁剑 FIXED 模型默认指向 **+45°（右上方）**，
-     * 逆时针再转 +45° ⇒ 90°（正上方）。★ 之前写成 -45° 会把它转成水平剑（已修）。
-     */
+    /** 铁剑 FIXED 模型默认斜指 45 度，逆时针再旋 45 度使其竖直向上。 */
     private static final Quaternionf UPRIGHT = new Quaternionf(
             new AxisAngle4f((float) Math.toRadians(45d), 0f, 0f, 1f));
 
@@ -53,14 +41,7 @@ public final class ResistSwordModel {
         this.scale = Math.max(0.1d, scale);
     }
 
-    /**
-     * 在 {@code center} 周围生成 {@code count} 把巨剑（均分角度、略向外倾）。
-     *
-     * @param radius 围绕半径（格）
-     * @param rise   破土上升刻数
-     * @param hold   悬停刻数
-     * @param fall   落回消散刻数
-     */
+    /** 在指定中心周围均匀生成若干把略向外倾的巨型铁剑展示实体。 */
     public static ResistSwordModel spawn(World world, Location center, int count,
                                          double radius, int rise, int hold, int fall, double scale) {
         ResistSwordModel model = new ResistSwordModel(rise, hold, fall, scale);
@@ -92,11 +73,7 @@ public final class ResistSwordModel {
         return model;
     }
 
-    /**
-     * 推进一帧。
-     *
-     * @return 是否仍然存活（{@code false} = 已消散并回收）
-     */
+    /** 推进单刻动画，动画结束并回收实体后返回 false。 */
     public boolean tick() {
         if (removed) {
             return false;
@@ -127,7 +104,6 @@ public final class ResistSwordModel {
         return true;
     }
 
-    /** 立刻回收全部展示实体（幂等）。 */
     public void remove() {
         if (removed) {
             return;
@@ -143,17 +119,14 @@ public final class ResistSwordModel {
         yaws.clear();
     }
 
-    /** 是否已回收。 */
     public boolean isRemoved() {
         return removed;
     }
 
-    /** 剑数（诊断读口 / 单测用）。 */
     public int size() {
         return swords.size();
     }
 
-    /** 本模型从生成起经过的刻数（只读）。 */
     public int age() {
         return age;
     }

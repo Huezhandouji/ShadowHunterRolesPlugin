@@ -26,207 +26,107 @@ import java.util.Random;
 import java.util.UUID;
 
 /**
- * 「艾尔伯特」的核心被动：**高斯无人机编队系统**。
- *
- * <p>需求原话："资源：无能量机制。核心为「高斯无人机」与「零件」" ⇒ 本类是整张角色卡的中枢。
- *
- * <h2>它管理的四类对象</h2>
- * <table border="1">
- *   <tr><th>对象</th><th>来源</th><th>形态</th></tr>
- *   <tr><td><b>高斯无人机</b>（≤ {@value #MAX_DRONES}）</td><td>零件满 4 层 / 技能1 / 击杀猎杀目标</td>
- *       <td>白色小菱形，待机时分布在视角左右角 + 左右肩</td></tr>
- *   <tr><td><b>哨戒无人机</b>（至多 1）</td><td>技能1（释放时满编才生成）</td>
- *       <td>蓝色菱形，固定常驻原地，r={@value #SENTRY_RADIUS} 缓慢 I + 报警</td></tr>
- *   <tr><td><b>自杀式无人机</b>（技能4 一次性）</td><td>过载协议</td>
- *       <td>红色菱形，原地蓄力 {@value #KAMIKAZE_CHARGE_TICKS} 刻后逐个飞出</td></tr>
- *   <tr><td><b>无人机诱饵</b></td><td>技能3 起点</td><td>匍匐地面的灰色菱形，r={@value #DECOY_TRIGGER_RADIUS} 触发爆炸</td></tr>
- * </table>
- *
- * <h2>★ 依赖方向（为什么它依赖锁定被动，反之不成立）</h2>
- * 框架 {@code Role#verifyDependencies()} 把<b>依赖环</b>判为装配失败（角色根本不注册）。
- * 而"击杀猎杀目标 ⇒ 立刻部署一架无人机"需要"读标记 + 部署"两件事，
- * 若把订阅放在 {@link AlbertLockOnPassive}、部署放在本类，就会形成双向依赖。
- * ⇒ 本项目把击杀订阅放在<b>本类</b>（它本来就依赖 {@code VitalsComponent}），
- * 由它查 {@code lockOn.isMarked(...)}。依赖因此是单向的：本类 → 锁定被动。
- *
- * <h2>★★ 口径申报一：「主动防御」的层数 = 无人机数</h2>
- * 需求括号里那句把两件事绑在一起："每一次触发主动防御时会消耗一层无人机" +
- * "每被攻击一次就消耗一层主动防御"。
- * ⇒ <b>层数不是一个独立计数器，就是编队里的无人机数</b>；被消耗掉的那一架就是"替艾尔伯特挡下这一下"的那一架。
- *
- * <p><b>消耗的两条触发路径</b>：
- * <ol>
- *   <li><b>受伤</b> —— 本类在 {@code start()} 里经 {@code VitalsComponent#addDamagedListener}
- *       订阅"自己受到伤害"，在 {@link #onDamaged} 里消耗一层
- *       （同一刻只消耗一层：见 {@link #lastShieldConsumeTick}）；</li>
- *   <li><b>远程拦截</b> —— 每刻扫描主人 {@value #INTERCEPT_RADIUS} 格内的投射物并移除它，
- *       消耗一层（这就是需求"无人机能够主动防御抵消远程攻击"的落点）。</li>
- * </ol>
- *
- * <p>★ <b>如实申报（平台行为相关）</b>：抗性 255 会把伤害减到 0，而"伤害为 0 时平台是否仍派发
- * {@code EntityDamageEvent}"由服务端实现决定。若某些版本不在此时派发，
- * 则<b>近战那条路径不会消耗层数</b>（远程那条不受影响，因为它是本类自己扫描的）。
- * 届时表现为"层数比预期耐用"（偏强而非崩溃）—— 属于观感/平衡问题，不是功能缺失。
- *
- * <h2>★★ 口径申报二：0.7 秒"机间攻击间隔"是全局闸门</h2>
- * 需求写的是"上一架无人机飞出后 0.7S 后下一架无人机才能飞出攻击" ⇒ 它是
- * <b>编队级</b>的闸门（{@link #lastLaunchTick}），不是每架自己的节拍。
- * 每架自己的节拍是 {@value #LAUNCH_INTERVAL_TICKS} 刻（6 秒，需求原话"每 6 秒"）。
- *
- * <h2>★★ 口径申报三：6 秒周期从"起飞"起算</h2>
- * 一架无人机"出击 → 命中/超时 → 返航"的总时长最多约 2 秒（超时）+ 返航时间，
- * 若周期从"回到待机位"起算，实际节奏会被返航距离拉长到不确定。
- * ⇒ 周期从<b>起飞那一刻</b>起算（{@link Drone#nextLaunchTick} = 起飞刻 + 120），
- * 与需求"每 6 秒飞出一次"的读数一致，且与距离无关。
- *
- * <h2>★★ 口径申报四：不读"自己"的在场状态</h2>
- * 索敌一律走 {@code svc().components().get(FactionComponent.class).isHostileTo(uuid)}（全角色单点），
- * 并且**显式排除主人自己** —— {@code getNearbyPlayers(r)} 是<b>包含自己</b>的
- * （工程既有实测口径，各技能都得自己排除）。
+ * 艾尔伯特的核心被动「高斯无人机编队系统」，统一管理高斯无人机、哨戒无人机、自杀式无人机与诱饵。
+ * <p>编队最多 4 架高斯无人机，同时作为主动防御层数抵消受伤与附近投射物，并提供编队光环与统一 ActionBar 显示。
  */
 public class AlbertDroneSystem extends PassiveSkill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "albert_passive_droneSystem";
 
-    // ───────── 高斯无人机 ─────────
+    // ===== 高斯无人机 =====
 
-    /** 同时存在的无人机上限（需求原话"最多 4 架"）。 */
     public static final int MAX_DRONES = 4;
 
-    /** 单架无人机的出击周期（刻）：6 秒（需求原话"每 6 秒"）。 */
     public static final int LAUNCH_INTERVAL_TICKS = 120;
 
-    /** 机与机之间的出击闸门（刻）：0.7 秒（需求原话"上一架飞出后 0.7S 下一架"）。 */
     public static final int LAUNCH_GATE_TICKS = 14;
 
-    /** 命中判定半径（格）：目标进入无人机中心 r={@value #ATTACK_RADIUS} 即视为被攻击。 */
     public static final double ATTACK_RADIUS = 3.0d;
 
-    /** 飞行速度（格/刻）：15 格/秒（需求原话"以 15 格每秒的速度飞出"）。 */
     public static final double SPEED_PER_TICK = 15.0d / 20d;
 
-    /** 出击超时（刻）：2 秒内没能命中就返航（需求原话"若 2 秒内不能成功攻击则也会进入 CD 并返回"）。 */
     public static final int OUTBOUND_TIMEOUT_TICKS = 40;
 
-    /** 返航抵达判定（格）。 */
     private static final double ARRIVE_EPSILON = 0.55d;
 
-    /** 基础自动索敌范围（格）：以无人机自身坐标为圆心（需求原话"自动索敌攻击范围为自身坐标 15 格"）。 */
     public static final double BASE_SEARCH_RANGE = 15.0d;
 
-    /** 技能1 展开后的索敌范围（格，需求原话"扩大索敌范围[r=25]"）。 */
     public static final double ASSEMBLE_SEARCH_RANGE = 25.0d;
 
-    /** 技能4 展开后的索敌范围（格，需求原话"扩大索敌范围至 30 格"）。 */
     public static final double OVERLOAD_SEARCH_RANGE = 30.0d;
 
-    /** 无人机单次攻击的伤害（需求原话"6 点物理伤害与 4 点特殊值伤害，1 点真实伤害"）。 */
     public static final double DRONE_PHYSICAL_DAMAGE = 6d;
     public static final int DRONE_SANTE_DAMAGE = 4;
     public static final double DRONE_TRUE_DAMAGE = 1d;
 
-    /** 集火窗口（技能2）期间，无人机每次攻击额外造成的灵魂伤害（需求原话"额外造成 2 点灵魂伤害"）。 */
     public static final double FOCUS_BONUS_SOUL_DAMAGE = 2d;
 
-    /** 集火窗口持续时间（刻）：10 秒（需求原话"持续 10 秒"；★ 2026-10-06 由 5 秒上调）。 */
     public static final int FOCUS_WINDOW_TICKS = 200;
 
-    /**
-     * ★ 集火窗口内的**出击超时**（刻）：10 秒。
-     *
-     * <p>默认超时是 {@value #OUTBOUND_TIMEOUT_TICKS} 刻（2 秒 = 最多飞 30 格）。
-     * 但需求要求"<b>区域内敌人被无人机无视距离优先攻击</b>" ⇒ 若仍按 2 秒收，
-     * 超出 30 格的目标根本飞不到（"无视距离"就是句空话）。
-     * ⇒ 集火窗口内放宽到整段窗口长度，让无人机真的能追出去。
-     */
     public static final int FOCUS_OUTBOUND_TIMEOUT_TICKS = 200;
 
-    /** 集火窗口期间的攻速提升（需求原话"攻击速度提升 50%"）⇒ 节拍乘它。 */
     public static final double FOCUS_SPEED_MULTIPLIER = 1.5d;
 
-    /** 集火区域半径（格，需求原话"标记目标区域（半径 10 格）"）。 */
     public static final double FOCUS_RADIUS = 10.0d;
 
-    // ───────── 编队光环 ─────────
+    // ===== 编队光环 =====
 
-    /** 身边有无人机时的速度（需求原话"获得速度 2"）。 */
     public static final int AMBIENT_SPEED_AMPLIFIER = 1;
 
-    /** 无敌人时施加隐形的判定半径（格，需求原话"周围 20 米没有敌方单位"）。 */
     public static final double INVISIBLE_SAFE_RADIUS = 20.0d;
 
-    /** 光环刷新时长（刻）：40 刻刷新一次 ⇒ 观感是"常驻"，且组件停用后会自然消失。 */
     private static final int AMBIENT_REFRESH_TICKS = 40;
 
-    // ───────── 主动防御 ─────────
+    // ===== 主动防御 =====
 
-    /** 主动防御期间的反抗等级（需求原话"获得永久的抗性 255"）。 */
     public static final int SHIELD_RESISTANCE_AMPLIFIER = 255;
 
-    /** 触发主动防御时附加的速度等级（需求原话"附加 2 秒速度 6"）。 */
     public static final int SHIELD_SPEED_AMPLIFIER = 5;
 
-    /** 触发主动防御时的速度持续（刻）：2 秒。 */
     public static final int SHIELD_SPEED_TICKS = 40;
 
-    /** 远程拦截扫描半径（格）。 */
     public static final double INTERCEPT_RADIUS = 2.6d;
 
-    // ───────── 哨戒无人机 ─────────
+    // ===== 哨戒无人机 =====
 
-    /** 哨戒无人机的效果半径（格，需求原话"对进入哨戒无人机范围的敌人[r=10]"）。 */
     public static final double SENTRY_RADIUS = 10.0d;
 
-    /** 哨戒施加的缓慢等级（需求原话"持续造成缓慢 1 效果"）⇒ 增幅 0。 */
     public static final int SENTRY_SLOWNESS_AMPLIFIER = 0;
 
-    /** 哨戒缓慢的刷新时长（刻）。 */
     private static final int SENTRY_SLOWNESS_TICKS = 40;
 
-    // ───────── 自杀式无人机（技能4）─────────
+    // ===== 自杀式无人机 =====
 
-    /** 原地蓄力时长（刻）：3 秒（需求原话"原地蓄力 3S 后开始逐个飞出攻击敌人"）。 */
     public static final int KAMIKAZE_CHARGE_TICKS = 60;
 
-    /** 逐个起飞的间隔（刻）。 */
     public static final int KAMIKAZE_LAUNCH_GAP_TICKS = 10;
 
-    /** 触碰敌人后的二次蓄力（刻）：1 秒（需求原话"触碰到敌人后停滞蓄力 1S 后爆炸"）。 */
     public static final int KAMIKAZE_FUSE_TICKS = 20;
 
-    /** 自杀式无人机爆炸半径（格，需求原话"对周围 7 格内敌人"）。 */
     public static final double KAMIKAZE_BLAST_RADIUS = 7.0d;
 
-    /** 自杀式无人机爆炸伤害（需求原话"10 点灵魂伤害与 10 点特殊值伤害"）。 */
     public static final double KAMIKAZE_SOUL_DAMAGE = 10d;
     public static final int KAMIKAZE_SANTE_DAMAGE = 10;
 
-    /** 命中敌人后回复主人的生命（需求原话"若成功命中敌人则为艾尔伯特回复 8 点生命"）。 */
     public static final double KAMIKAZE_SELF_HEAL = 8d;
 
-    /** 自杀式无人机的飞行速度（格/刻）：比高斯更快（它是"最后的命令"）。 */
     private static final double KAMIKAZE_SPEED_PER_TICK = 0.9d;
 
-    // ───────── 诱饵（技能3）─────────
+    // ===== 诱饵 =====
 
-    /** 诱饵存在时长（刻）：4 秒（需求原话"诱饵存在 4 秒"）。 */
     public static final int DECOY_LIFETIME_TICKS = 80;
 
-    /** 诱饵触发半径（格，需求原话"敌人进入半径 4 格时爆炸"）。 */
     public static final double DECOY_TRIGGER_RADIUS = 4.0d;
 
-    /** 诱饵爆炸：物理伤害 10 / 缓慢 III 2 秒 / 特殊值 3~10（需求原话）。 */
     public static final double DECOY_PHYSICAL_DAMAGE = 10d;
     public static final int DECOY_SLOWNESS_TICKS = 40;
     public static final int DECOY_SLOWNESS_AMPLIFIER = 2;
     public static final int DECOY_SANTE_MIN = 3;
     public static final int DECOY_SANTE_MAX = 10;
 
-    /** HUD 刷新间隔（刻）：每 5 刻一次（够快看得出变化，又不至于每刻发包）。 */
     private static final int HUD_INTERVAL_TICKS = 5;
 
-    // ───────── 协作组件 ─────────
+    // ===== 运行期状态 =====
 
     private VitalsComponent vitals;
     private SanTEComponent sante;
@@ -234,60 +134,41 @@ public class AlbertDroneSystem extends PassiveSkill {
     private AlbertLockOnPassive lockOn;
     private AlbertFloatingTextComponent floatingText;
 
-    /** 击杀订阅句柄（{@code start()} 注册、{@code stop()} 按引用撤销）。 */
     private VitalsComponent.PlayerKilledListener killedEntry;
 
-    /** 受伤订阅句柄（{@code start()} 注册、{@code stop()} 按引用撤销；触发 {@link #onDamaged}）。 */
     private VitalsComponent.DamagedListener damagedEntry;
 
-    /** 随机源（只影响观感抖动，不参与判定）。 */
     private final Random random = new Random();
 
-    // ───────── 运行期状态 ─────────
-
-    /** 高斯无人机编队（下标 = 待机槽位，与 {@link AlbertVfx#dockSlot} 一一对应）。 */
     private final List<Drone> drones = new ArrayList<>();
 
-    /** 哨戒无人机（至多一架，{@code null} = 没有）。 */
     private Sentry sentry;
 
-    /** 自杀式无人机群（技能4）。 */
     private final List<Kamikaze> kamikazes = new ArrayList<>();
 
-    /** 无人机诱饵列表（技能3 可储存 2 次 ⇒ 最多同时两个）。 */
     private final List<Decoy> decoys = new ArrayList<>();
 
-    /** 编队级出击闸门（刻）：上一架飞出的时刻。 */
     private int lastLaunchTick;
 
-    /** 索敌范围扩展的到期刻（技能1 ⇒ 25，技能4 ⇒ 30；{@code 0} = 未扩展）。 */
     private int expandedUntilTick;
     private double expandedRange;
 
-    /** 集火窗口（技能2）：中心 + 到期刻。 */
     private Location focusCenter;
     private int focusUntilTick;
 
-    /** 哨戒报警：本刻是否应提示（进入瞬间置真，由 HUD 消费后清）。 */
     private boolean sentryAlarmPending;
 
-    /** 主人上一次被消耗护盾的刻（同刻去重，防"一次攻击吃两层"）。 */
     private int lastShieldConsumeTick = -1;
 
-    /** 上一帧是否处于隐形（边沿判据：只在"刚进入隐形"时说一次台词）。 */
     private boolean cloaked;
 
-    /** 上一帧是否被控制（沉默 / 眩晕）—— 同上，边沿触发。 */
     private boolean controlled;
 
-    /** 主人的上一帧生命（用于兜底识别"被打了"）。 */
     private double lastHealth = -1d;
 
-    /** 主武器推送过来的弹药读数（由 {@link #publishAmmo} 写；仅用于 HUD）。 */
     private int ammoCurrent = -1;
     private int ammoMax = -1;
 
-    /** 节拍。 */
     private int tick;
     private double phase;
 
@@ -295,11 +176,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         super(id, services, specification);
     }
 
-    /**
-     * 本组件的描述符。
-     * <p>依赖 {@link AlbertLockOnPassive}（读标记）与三个内建组件；**不依赖任何技能**
-     * （技能反过来依赖它），依赖图因此无环。
-     */
     public static final class Specification extends PassiveSkill.Specification<AlbertDroneSystem> {
 
         public Specification() {
@@ -322,7 +198,7 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    // ───────── 生命周期 ─────────
+    // ===== 生命周期 =====
 
     @Override
     public void start() {
@@ -351,7 +227,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         clearAmbientEffects();
     }
 
-    /** 订阅受伤：每次真实受伤（平台事件已结算）消耗一层主动防御（需求原话）。 */
     private void registerDamagedListener() {
         if (damagedEntry != null || vitals == null) {
             return;
@@ -369,7 +244,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         damagedEntry = null;
     }
 
-    /** 订阅击杀：击杀「猎杀目标」⇒ 立刻部署一架（需求原话）。 */
     private void registerKillListener() {
         if (killedEntry != null || vitals == null) {
             return;
@@ -402,28 +276,20 @@ public class AlbertDroneSystem extends PassiveSkill {
         killedEntry = null;
     }
 
-    // ───────── 对外 API（技能 / 武器用）─────────
+    // ===== 编队操作接口 =====
 
-    /** 当前高斯无人机数量。 */
     public int droneCount() {
         return drones.size();
     }
 
-    /** 当前「主动防御」层数（= 无人机数量；需求口径见类注释）。 */
     public int defenseCharges() {
         return drones.size();
     }
 
-    /** 是否满编。 */
     public boolean isFull() {
         return drones.size() >= MAX_DRONES;
     }
 
-    /**
-     * **部署一架高斯无人机**（零件满 / 技能1 / 击杀猎杀目标都走这里）。
-     *
-     * @return {@code true} = 真的加了一架（已满编 ⇒ {@code false}，需求"不超过上限"）
-     */
     public boolean deployOne() {
         Player owner = svc().self().player();
         if (owner == null || drones.size() >= MAX_DRONES) {
@@ -445,7 +311,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         return true;
     }
 
-    /** 移除一架无人机（主动防御消耗 / 过载协议抽取）。 */
     public boolean removeOne() {
         if (drones.isEmpty()) {
             return false;
@@ -454,26 +319,7 @@ public class AlbertDroneSystem extends PassiveSkill {
         return true;
     }
 
-    /**
-     * **技能1 的高斯装配**：扩到 r=25 + 立刻派出所有待机无人机（无视 6 秒节拍与 0.7 秒闸门）。
-     *
-     * @param rangeTicks 扩展持续刻数
-     */
-    /**
-     * **技能1 的高斯装配**：立刻派出全部待机无人机索敌攻击一次。
-     *
-     * <p>★★ <b>索敌范围只在这一波抬到 25 格，走出本方法就回到 15 格</b>（2026-10-06 按反馈收窄）。
-     * 旧实现是"开一个 15 秒的 25 格窗口" ⇒ 与需求"扩大"的本意相比太慷慨：
-     * 那段窗口里无人机能一直隔着 25 格追人，而技能描述读起来只是"这一轮打得更远"。
-     *
-     * <p>落地方式 = 把"扩展到期刻"设成 {@code tick + 1}（本 tick 内有效），
-     * 循环一结束立刻恢复原值（{@code try/finally}）⇒ 出了本方法 {@link #searchRange()} 就是 15。
-     * <p>★ 已经起飞的那些无人机<b>沿用"起飞那一刻选中的目标"</b>（{@code drone.target} 在
-     * {@link #tryLaunch} 里就定死了）⇒ 它们的这一轮追击不受"范围已经调回"影响，
-     * 真正被收窄的只是"下一轮该打谁"。
-     * <p>★ 用 {@code try/finally} 而不是直接清零：技能4 的过载窗口（30 格）如果正开着，
-     * 这一波结束后必须把它**还原**，不能顺手把别人的窗口也关掉。
-     */
+    /** 派出全部待机无人机在 25 格范围内索敌攻击一次，返回后自动恢复原索敌范围。 */
     public void assembleNow() {
         Player owner = svc().self().player();
         World world = owner == null ? null : owner.getWorld();
@@ -488,7 +334,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             }
             for (Drone drone : drones) {
                 drone.nextLaunchTick = tick;
-                // 无视编队闸门（"立刻派出拥有的所有无人机"）；但没敌人仍然不空放（见 tryLaunch）
                 tryLaunch(drone, owner, world, true);
             }
         } finally {
@@ -497,40 +342,19 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    /** 当前有效索敌范围（格）。 */
-    /**
-     * 当前有效索敌范围（格）。
-     * <p>★ 只有技能1 那一波 / 技能4 的窗口会把它抬起来；**技能1 的抬升在同一 tick 内就恢复**
-     * （见 {@link #assembleNow()}），因此常规状态下恒为 {@value #BASE_SEARCH_RANGE}。
-     */
     public double searchRange() {
         return searchRangeFor(BASE_SEARCH_RANGE, expandedRange, tick, expandedUntilTick);
     }
 
-    /**
-     * **有效索敌范围**（**纯函数**）：扩展未过期 ⇒ 扩展值，否则基准值。
-     *
-     * @param base              基准范围（{@value #BASE_SEARCH_RANGE} 格）
-     * @param expanded          扩展值
-     * @param nowTick           当前刻
-     * @param expandedUntilTick 扩展到期刻（{@code 0} / 不大于当前刻 ⇒ 未扩展）
-     */
     public static double searchRangeFor(double base, double expanded, int nowTick, int expandedUntilTick) {
         return expandedUntilTick > nowTick ? expanded : base;
     }
 
-    /** 过载协议：把索敌范围扩到 30 格。 */
     public void overloadRange(int rangeTicks) {
         expandedRange = OVERLOAD_SEARCH_RANGE;
         expandedUntilTick = tick + Math.max(1, rangeTicks);
     }
 
-    /**
-     * **技能2 的猎杀指令**：开一个集火窗口。
-     *
-     * @param center 区域中心
-     * @param ticks  持续刻数（{@value #FOCUS_WINDOW_TICKS} = 10 秒）
-     */
     public void openFocusWindow(Location center, int ticks) {
         if (center == null) {
             return;
@@ -539,21 +363,14 @@ public class AlbertDroneSystem extends PassiveSkill {
         focusUntilTick = tick + Math.max(1, ticks);
     }
 
-    /** 集火窗口是否生效中。 */
     public boolean focusActive() {
         return focusCenter != null && focusUntilTick > tick;
     }
 
-    /** 集火窗口中心（未生效 ⇒ {@code null}）。 */
     public Location focusCenter() {
         return focusActive() ? focusCenter.clone() : null;
     }
 
-    /**
-     * **技能1 的哨戒无人机**：常驻原地（已有一架则替换它 —— "仅能存在一个"）。
-     *
-     * @return {@code true} = 新部署了一架
-     */
     public boolean deploySentry(Location at) {
         if (at == null || at.getWorld() == null) {
             return false;
@@ -567,16 +384,10 @@ public class AlbertDroneSystem extends PassiveSkill {
         return true;
     }
 
-    /** 是否有哨戒无人机（技能1 判"满编才额外生成"时用）。 */
     public boolean hasSentry() {
         return sentry != null;
     }
 
-    /**
-     * **技能3 的无人机诱饵**：留在起点，4 秒后自毁（或有人踏入即爆）。
-     *
-     * @return {@code true} = 放置成功
-     */
     public boolean placeDecoy(Location at) {
         if (at == null || at.getWorld() == null) {
             return false;
@@ -591,11 +402,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         return true;
     }
 
-    /**
-     * **技能4 的过载协议**：消耗全部无人机层数，每层生成一架自杀式无人机。
-     *
-     * @return 实际生成的自杀式无人机数量（= 消耗前的层数）
-     */
     public int startOverload() {
         Player owner = svc().self().player();
         int count = drones.size();
@@ -621,24 +427,16 @@ public class AlbertDroneSystem extends PassiveSkill {
         return count;
     }
 
-    /** 是否还有未结束的自杀式无人机 / 集火窗口（技能4 判"技能完全后冷却"用）。 */
     public boolean overloadBusy() {
         return !kamikazes.isEmpty();
     }
 
-    /**
-     * 主武器推来的弹药读数（仅用于 actionbar HUD）。
-     *
-     * <p>★ 为什么由武器"推"而不是本类"拉"：若本类反过来 {@code requires(主武器)}，
-     * 而主武器又 {@code requires(本类)}（部署无人机），就构成依赖环。
-     * ⇒ 单向：主武器 → 本类，本类只持有一个可写字段。
-     */
     public void publishAmmo(int current, int max) {
         this.ammoCurrent = current;
         this.ammoMax = max;
     }
 
-    // ───────── 每刻 ─────────
+    // ===== 每刻推进 =====
 
     @Override
     public void update() {
@@ -663,29 +461,20 @@ public class AlbertDroneSystem extends PassiveSkill {
             focusUntilTick = 0;
         }
 
-        // ① 远程拦截（在受击结算之前 —— 挡住就没伤害）
         interceptProjectiles(owner);
-        // ② 光环（速度 2 / 隐形 / 抗性 255）
         refreshAmbient(owner);
-        // ②b 被控制 / 解控（边沿判据：进入受控的那一刻说一次）
         updateControlledEdge(owner);
-        // ③ 集火区域高亮（窗口期内常亮）
         highlightFocus(world);
-        // ③ 编队推进
         updateDrones(owner, world);
-        // ④ 哨戒无人机
         updateSentry(owner, world);
-        // ⑤ 自杀式无人机
         updateKamikazes(owner, world);
-        // ⑥ 诱饵
         updateDecoys(owner, world);
-        // ⑦ HUD
         if (tick % HUD_INTERVAL_TICKS == 0) {
             publishHud(owner);
         }
     }
 
-    // ───────── 高斯无人机编队 ─────────
+    // ===== 无人机飞行与索敌 =====
 
     private void updateDrones(Player owner, World world) {
         for (int i = 0; i < drones.size(); i++) {
@@ -700,22 +489,17 @@ public class AlbertDroneSystem extends PassiveSkill {
                 if (flyToward(owner, world, drone, dockLocation(owner, i), SPEED_PER_TICK, phase + i)) {
                     drone.returning = false;
                     drone.target = null;
-                    // ★ 2026-10-06：去掉"每架返航各响一次"的回旋音 ——
-                    //   4 架编队会变成每 1~2 秒一声的持续噪音（正是"没在打人却一直在响"的主因之一）。
                 }
                 continue;
             }
-            // 待机：贴住待机位（视角左右角 + 左右肩）
             pinToDock(owner, drone);
             if (drone.nextLaunchTick <= tick) {
-                // ★ "CD 转好后进入待命跟随状态，有敌人时发射无人机"（见 tryLaunch）
                 tryLaunch(drone, owner, world, false);
             }
             AlbertVfx.diamondGaussDrone(world, droneLocation(world, drone));
         }
     }
 
-    /** 编队级闸门：上一架飞出后必须过 {@value #LAUNCH_GATE_TICKS} 刻（含集火加速）。 */
     private boolean canLaunchNow() {
         int gate = focusActive()
                 ? Math.max(1, (int) Math.round(LAUNCH_GATE_TICKS / FOCUS_SPEED_MULTIPLIER))
@@ -723,18 +507,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         return tick - lastLaunchTick >= gate;
     }
 
-    /**
-     * ★★ **尝试让一架待机无人机起飞**（需求："CD 转好后进入待命跟随状态，有敌人时发射无人机"）。
-     *
-     * <p><b>没有目标 ⇒ 不起飞</b>：不发声、不占编队闸门、不消耗那 6 秒 CD ——
-     * 它就静静待命跟随，直到有敌人进入索敌范围。
-     * 这条同时解决了"无人机在未攻击时还在响攻击音效"（旧实现无条件飞出并播
-     * {@code fireworkShootAlbertDroneLaunchSound}，玩家身边一圈在空放）。
-     *
-     * @param ignoreGate 忽略 {@value #LAUNCH_GATE_TICKS} 刻的编队闸门
-     *                   （{@code true} = 技能1 的"立刻派出所有无人机"）
-     * @return {@code true} = 真的起飞了
-     */
     private boolean tryLaunch(Drone drone, Player owner, World world, boolean ignoreGate) {
         if (owner == null || world == null) {
             return false;
@@ -749,7 +521,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             drone.z = from.getZ();
         }
         Location here = droneLocation(world, drone);
-        // ★ 待命跟随：没有敌人就不发射（这是"未攻击时不发出攻击音效"的唯一可靠落点）
         Player target = pickTarget(owner, here);
         if (target == null) {
             return false;
@@ -764,18 +535,15 @@ public class AlbertDroneSystem extends PassiveSkill {
         return true;
     }
 
-    /** 出击超时（刻）：集火窗口内放宽（"无视距离"的必要条件，见 {@link #FOCUS_OUTBOUND_TIMEOUT_TICKS}）。 */
     private int outboundTimeout() {
         return focusActive() ? FOCUS_OUTBOUND_TIMEOUT_TICKS : OUTBOUND_TIMEOUT_TICKS;
     }
 
-    /** 出击推进：飞向目标，进入 r=3 ⇒ 结算；超时 ⇒ 返航。 */
     private void stepOutbound(Player owner, World world, Drone drone) {
         Player target = drone.target == null ? null : Bukkit.getPlayer(drone.target);
         boolean targetGone = target == null || !target.isOnline() || target.isDead()
                 || target.getWorld() != world;
         if (targetGone) {
-            // 目标没了 ⇒ 原地重选一次（不重置超时计时）
             target = pickTarget(owner, droneLocation(world, drone));
             drone.target = target == null ? null : target.getUniqueId();
             if (target == null) {
@@ -792,7 +560,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             return;
         }
         if (tick - drone.outboundStartTick >= outboundTimeout()) {
-            // 超时没能命中 ⇒ 进 CD 并返航（需求原话；集火窗口内超时被放宽，见 outboundTimeout）
             beginReturn(drone);
             return;
         }
@@ -805,7 +572,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         drone.target = null;
     }
 
-    /** 命中结算（需求：6 物理 + 4 特殊值 + 1 真实；对猎杀目标额外 1 灵魂；集火期额外 2 灵魂）。 */
     private void resolveDroneAttack(Player owner, World world, Drone drone, Player target, Location at) {
         if (vitals != null) {
             vitals.physicalDamage(target, owner, DRONE_PHYSICAL_DAMAGE);
@@ -823,36 +589,20 @@ public class AlbertDroneSystem extends PassiveSkill {
                 vitals.trueDamage(target, owner, FOCUS_BONUS_SOUL_DAMAGE);
             }
         }
-        // 连打必需：扣血后再清一次受击无敌帧（工程既有口径）
         target.setNoDamageTicks(0);
         AlbertVfx.hitSparkAlbertGunbladeMelee(world, at);
         AlbertSound.critAlbertDroneImpactSound(world, at);
-        // 无人机击杀台词：这一击把目标打倒了（血量 ≤ 0）
         if (floatingText != null && (target.isDead() || target.getHealth() <= 0d)) {
             floatingText.saySpecial(owner, AlbertFloatingTextComponent.MOMENT_KILL_DRONE);
         }
     }
 
-    // ───────── 索敌 ─────────
-
-    /**
-     * 选目标。候选集合 = <b>「无人机自身索敌范围内」∪「集火区域内（无视距离）」</b>，
-     * 按四级优先取最近的：
-     * <ol>
-     *   <li><b>区域内 + 猎杀目标</b>；</li>
-     *   <li><b>区域内</b>（★ 需求"区域内敌人会被无人机无视距离优先攻击" —— 这一档<b>不查射程</b>）；</li>
-     *   <li>射程内的猎杀目标；</li>
-     *   <li>射程内最近的敌人。</li>
-     * </ol>
-     * 集火窗口未开启时只有 ③④ 两档 ⇒ 行为与"普通索敌"逐字一致。
-     */
     private Player pickTarget(Player owner, Location from) {
         if (from == null || from.getWorld() == null) {
             return null;
         }
         Location focus = focusCenter();
 
-        // ── 候选集合：射程内 ∪ 区域内（无视距离）──
         List<Player> candidates = new ArrayList<>(from.getNearbyPlayers(searchRange()));
         if (focus != null && focus.getWorld() != null) {
             for (Player candidate : focus.getNearbyPlayers(FOCUS_RADIUS)) {
@@ -917,17 +667,10 @@ public class AlbertDroneSystem extends PassiveSkill {
         return bestMarked != null ? bestMarked : bestAny;
     }
 
-    /** 存活判定（死亡 / 已下线一律排除）。 */
     private static boolean isAlive(Player player) {
         return player.isOnline() && !player.isDead() && player.getHealth() > 0d;
     }
 
-    /**
-     * **集火区域高亮**（需求："给 2 技能目标区域做高亮"）。
-     *
-     * <p>窗口期内<b>每刻</b>画一次，但 {@link AlbertVfx#highlightAlbertHuntOrder} 内部按片交错
-     * ⇒ 实际每刻只 spawn 十几颗粒子，靠存活期看起来是常亮的一道环（10 秒全画会到上万颗）。
-     */
     private void highlightFocus(World world) {
         Location focus = focusCenter();
         if (focus == null || focus.getWorld() != world) {
@@ -936,7 +679,7 @@ public class AlbertDroneSystem extends PassiveSkill {
         AlbertVfx.highlightAlbertHuntOrder(world, focus, FOCUS_RADIUS, phase);
     }
 
-    // ───────── 哨戒无人机 ─────────
+    // ===== 哨戒、自杀机与诱饵 =====
 
     private void updateSentry(Player owner, World world) {
         if (sentry == null) {
@@ -950,7 +693,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         Location center = new Location(sentry.world, sentry.x, sentry.y, sentry.z);
         AlbertVfx.sentryAlbertAssemble(sentry.world, center, phase);
 
-        // 缓慢 I + 报警（需求：进入 r=10 持续缓慢 1；并告知艾尔伯特有人进入）
         boolean intruder = false;
         for (Player candidate : center.getNearbyPlayers(SENTRY_RADIUS)) {
             if (candidate == null || candidate.equals(owner) || !isAlive(candidate)) {
@@ -960,7 +702,6 @@ public class AlbertDroneSystem extends PassiveSkill {
                 continue;
             }
             intruder = true;
-            // 给他上缓慢（★ 直接对目标上药水 —— buff.applyPotionEffect 只作用于自己）
             candidate.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
                     SENTRY_SLOWNESS_TICKS, SENTRY_SLOWNESS_AMPLIFIER, true, false, false));
             if (tick % 20 == 0) {
@@ -973,8 +714,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             AlbertSound.bellAlbertSentryAlarmSound(sentry.world, center.clone().add(0d, 1.2d, 0d));
         }
     }
-
-    // ───────── 自杀式无人机 ─────────
 
     private void updateKamikazes(Player owner, World world) {
         if (kamikazes.isEmpty()) {
@@ -1036,7 +775,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    /** 自杀式无人机的索敌：以自身为圆心、当前索敌范围，优先猎杀目标。 */
     private Player pickTargetFor(World world, Location from) {
         Player owner = svc().self().player();
         if (owner == null) {
@@ -1045,7 +783,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         return pickTarget(owner, from);
     }
 
-    /** 爆炸：r=7 内 10 灵魂（真伤）+ 10 特殊值；命中过敌人则回主人 {@value #KAMIKAZE_SELF_HEAL} 点。 */
     private void explodeKamikaze(Player owner, Kamikaze k, Location at) {
         AlbertVfx.explodeAlbertKamikaze(k.world, at);
         AlbertSound.dragonFireballAlbertKamikazeExplodeSound(k.world, at);
@@ -1070,8 +807,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             vitals.heal(owner, KAMIKAZE_SELF_HEAL);
         }
     }
-
-    // ───────── 诱饵 ─────────
 
     private void updateDecoys(Player owner, World world) {
         if (decoys.isEmpty()) {
@@ -1099,13 +834,11 @@ public class AlbertDroneSystem extends PassiveSkill {
                 continue;
             }
             if (tick >= decoy.expireTick) {
-                // 4 秒到点自然消散（不炸 —— 需求只说"存在 4 秒"）
                 decoys.remove(i);
             }
         }
     }
 
-    /** 诱饵爆炸：r=4 内 10 物理 + 2 秒缓慢 III + 3~10 特殊值（需求原话）。 */
     private void explodeDecoy(Player owner, Decoy decoy, Location at) {
         AlbertVfx.explodeAlbertDecoy(decoy.world, at);
         AlbertSound.explodeAlbertDecoySound(decoy.world, at);
@@ -1119,7 +852,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             if (vitals != null) {
                 vitals.physicalDamage(candidate, owner, DECOY_PHYSICAL_DAMAGE);
             }
-            // ★ 直接对目标上药水（buff.applyPotionEffect 只作用于自己）
             candidate.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
                     DECOY_SLOWNESS_TICKS, DECOY_SLOWNESS_AMPLIFIER, true, false, false));
             if (sante != null) {
@@ -1130,17 +862,8 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    // ───────── 主动防御 ─────────
+    // ===== 主动防御与光环 =====
 
-    /**
-     * **受伤 ⇒ 消耗一层主动防御**（需求："每被攻击一次，就消耗一层主动防御"）。
-     *
-     * <p>触发点 = {@code start()} 里经 {@code VitalsComponent#addDamagedListener} 登记的监听
-     * （平台事件结算之后投递；改不了量）。
-     *
-     * <p>同一刻去重（{@link #lastShieldConsumeTick}）：一次攻击可能同时触发
-     * {@code EntityDamageEvent} 与别的路径，不去重会"一下吃两层"。
-     */
     private void onDamaged(Player source, double amount) {
         if (drones.isEmpty()) {
             return;
@@ -1152,7 +875,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         consumeShieldLayer("hit");
     }
 
-    /** 消耗一层：移除一架无人机 + 2 秒速度 6 + 碎裂粒子 / 音效。 */
     private void consumeShieldLayer(String cause) {
         Player owner = svc().self().player();
         if (owner == null || drones.isEmpty()) {
@@ -1167,7 +889,6 @@ public class AlbertDroneSystem extends PassiveSkill {
             AlbertSound.glassBreakAlbertDroneDownSound(world, at);
             AlbertSound.shieldBlockAlbertOverResponseSound(world, owner.getLocation());
         }
-        // 2 秒速度 6（需求原话）
         owner.addPotionEffect(new PotionEffect(PotionEffectType.SPEED,
                 SHIELD_SPEED_TICKS, SHIELD_SPEED_AMPLIFIER, true, false, false));
         if (floatingText != null) {
@@ -1178,7 +899,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    /** **远程拦截**：移除主人附近飞来的投射物（需求"无人机能够主动防御抵消远程攻击"）。 */
     private void interceptProjectiles(Player owner) {
         if (drones.isEmpty()) {
             return;
@@ -1203,21 +923,16 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    // ───────── 光环（速度 2 / 隐形 / 抗性 255）─────────
-
     private void refreshAmbient(Player owner) {
         if (drones.isEmpty()) {
             clearAmbientEffects();
             return;
         }
-        // 速度 2（需求："当身边存在高斯无人机时，艾弗伯特获得速度 2"）
         owner.addPotionEffect(new PotionEffect(PotionEffectType.SPEED,
                 AMBIENT_REFRESH_TICKS, AMBIENT_SPEED_AMPLIFIER, true, false, false));
-        // 抗性 255（需求："拥有主动防御时，获得永久的抗性 255"）
         owner.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE,
                 AMBIENT_REFRESH_TICKS, SHIELD_RESISTANCE_AMPLIFIER, true, false, false));
 
-        // 周围 20 格没有敌方单位 ⇒ 隐形（需求原话）
         World world = owner.getWorld();
         boolean safe = true;
         if (world != null) {
@@ -1235,7 +950,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         if (safe) {
             owner.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,
                     AMBIENT_REFRESH_TICKS, 0, true, false, false));
-            // ★ 边沿判据：只在"由不隐形变成隐形"那一刻说话（否则每刻刷新会复读）
             if (!cloaked && floatingText != null) {
                 floatingText.saySpecial(owner, AlbertFloatingTextComponent.MOMENT_CLOAK);
             }
@@ -1246,13 +960,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         }
     }
 
-    /**
-     * **被控制 / 解控的边沿判据**：只在"刚进入受控"那一刻说一次台词。
-     *
-     * <p>为什么不挂事件：工程铁律 —— <b>组件不得自挂 Bukkit Listener</b>。
-     * 而沉默 / 眩晕的真值就在 {@link BuffComponent} 里（{@link BuffType#SILENCE} / {@link BuffType#STUN}）
-     * ⇒ 每刻读一次、与上一帧比较（边沿判据）即可，成本可忽略。
-     */
     private void updateControlledEdge(Player owner) {
         if (buff == null) {
             return;
@@ -1264,7 +971,7 @@ public class AlbertDroneSystem extends PassiveSkill {
         controlled = nowControlled;
     }
 
-    /** 清掉本组件施加过的三个光环（停用 / 编队清空时调，避免残留"永久抗性"）。 */    private void clearAmbientEffects() {
+    private void clearAmbientEffects() {
         Player owner = svc().self().player();
         if (owner == null) {
             return;
@@ -1273,14 +980,8 @@ public class AlbertDroneSystem extends PassiveSkill {
         owner.removePotionEffect(PotionEffectType.INVISIBILITY);
     }
 
-    // ───────── HUD（actionbar）─────────
+    // ===== HUD 与几何工具 =====
 
-    /**
-     * **actionbar**：弹药 + 主动防御层数 +（哨戒报警）。
-     *
-     * <p>需求三处都要求 actionbar：弹药数（主武器）、主动防御层数（被动）、哨戒报警（技能1）。
-     * 三者合并成<b>同一条</b>由本类统一发布 —— 若各写各的，会互相覆盖（actionbar 是一行、后写覆盖先写）。
-     */
     private void publishHud(Player owner) {
         Component line = Component.empty();
         boolean any = false;
@@ -1311,24 +1012,17 @@ public class AlbertDroneSystem extends PassiveSkill {
         if (!any) {
             return;
         }
-        // ★ 头尾各加一个亮紫色「〓」⇒ 形如「〓弹药 3/6  主动防御 2〓」
-        //   （需求原话"给 actionbar 的头尾加入亮紫色的「〓」符号"）
         owner.sendActionBar(Component.text(HUD_BRACKET, NamedTextColor.LIGHT_PURPLE)
                 .append(line)
                 .append(Component.text(HUD_BRACKET, NamedTextColor.LIGHT_PURPLE)));
     }
 
-    /** actionbar 头尾的装饰符号（U+3013 GETA MARK，即「〓」）。 */
     public static final String HUD_BRACKET = "〓";
 
-    // ───────── 飞行工具 ─────────
-
-    /** 待机位（视角左右角 + 左右肩）。 */
     private static Location dockLocation(Player owner, int slot) {
         return AlbertVfx.dockSlot(owner, slot);
     }
 
-    /** 直接把无人机钉到待机位（需求："自动跟随艾尔伯特"）。 */
     private void pinToDock(Player owner, Drone drone) {
         Location dock = dockLocation(owner, drone.slot);
         if (dock == null) {
@@ -1339,7 +1033,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         drone.z = dock.getZ();
     }
 
-    /** 朝目标飞一步；抵达（≤ {@value #ARRIVE_EPSILON} 格）⇒ 返回 {@code true}。 */
     private boolean flyToward(Player owner, World world, Drone drone, Location aim,
                               double speed, double bobPhase) {
         if (aim == null || aim.getWorld() != world) {
@@ -1359,7 +1052,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         return false;
     }
 
-    /** 自杀式无人机朝目标飞一步（无抖动、更快）。 */
     private void moveToward(Kamikaze k, Location aim, double speed) {
         if (aim == null || aim.getWorld() != k.world) {
             return;
@@ -1379,9 +1071,8 @@ public class AlbertDroneSystem extends PassiveSkill {
         return new Location(world, drone.x, drone.y, drone.z);
     }
 
-    // ───────── 内部类型 ─────────
+    // ===== 内部状态与纯函数 =====
 
-    /** 一架高斯无人机。 */
     private static final class Drone {
         double x;
         double y;
@@ -1394,7 +1085,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         int nextLaunchTick;
     }
 
-    /** 哨戒无人机（固定常驻，存续无限）。 */
     private static final class Sentry {
         double x;
         double y;
@@ -1402,10 +1092,8 @@ public class AlbertDroneSystem extends PassiveSkill {
         World world;
     }
 
-    /** 自杀式无人机的状态机。 */
     private enum KamikazeState { CHARGING, WAITING, OUTBOUND, FUSE }
 
-    /** 一架自杀式无人机。 */
     private static final class Kamikaze {
         double x;
         double y;
@@ -1417,7 +1105,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         UUID target;
     }
 
-    /** 一个无人机诱饵。 */
     private static final class Decoy {
         double x;
         double y;
@@ -1426,15 +1113,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         int expireTick;
     }
 
-    // ───────── 纯函数（离线可测）─────────
-
-    /**
-     * **集火窗口期间的间隔**（**纯函数**）：需求"攻击速度提升 50%"⇒ 节拍 / 1.5。
-     *
-     * @param baseTicks 基础间隔（刻）
-     * @param focusing  是否在集火窗口内
-     * @return 实际间隔（至少 1 刻）
-     */
     public static int intervalTicks(int baseTicks, boolean focusing) {
         if (!focusing) {
             return Math.max(1, baseTicks);
@@ -1442,13 +1120,6 @@ public class AlbertDroneSystem extends PassiveSkill {
         return Math.max(1, (int) Math.round(baseTicks / FOCUS_SPEED_MULTIPLIER));
     }
 
-    /**
-     * **该时刻能否起飞**（**纯函数**）：编队级 0.7 秒闸门。
-     *
-     * @param nowTick       当前刻
-     * @param lastLaunchTick 上一架起飞刻（{@code -1} = 从未起飞 ⇒ 放行）
-     * @param focusing      是否在集火窗口内
-     */
     public static boolean canLaunch(int nowTick, int lastLaunchTick, boolean focusing) {
         if (lastLaunchTick < 0) {
             return true;
@@ -1456,27 +1127,22 @@ public class AlbertDroneSystem extends PassiveSkill {
         return nowTick - lastLaunchTick >= intervalTicks(LAUNCH_GATE_TICKS, focusing);
     }
 
-    /** 读口：当前索敌范围扩展的剩余刻数（{@code 0} = 未扩展）。 */
     public int expandedRemainingTicks() {
         return Math.max(0, expandedUntilTick - tick);
     }
 
-    /** 读口：集火窗口剩余刻数（{@code 0} = 未生效）。 */
     public int focusRemainingTicks() {
         return Math.max(0, focusUntilTick - tick);
     }
 
-    /** 读口：未结束的自杀式无人机数量。 */
     public int kamikazeCount() {
         return kamikazes.size();
     }
 
-    /** 读口：诱饵数量。 */
     public int decoyCount() {
         return decoys.size();
     }
 
-    /** 供扩展 / 排障使用的只读实体校验（避免编译器"未使用"告警的占位）。 */
     static boolean isLivingTarget(Entity entity) {
         return entity instanceof LivingEntity;
     }

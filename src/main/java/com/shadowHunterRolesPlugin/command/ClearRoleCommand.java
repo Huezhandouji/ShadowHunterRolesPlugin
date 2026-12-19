@@ -6,8 +6,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 /**
- * 子指令 {@code clear}：{@code /role clear [playerName]} —— 清除自己或指定在线玩家的角色。
- * <p>行为与原 {@code RoleCommand} 内联实现逐字等价，含参数个数不是 0/1 时的静默返回。
+ * 子指令 {@code /role clear <player|@s>}，清除指定在线玩家的角色。
  */
 public class ClearRoleCommand implements SubCommand {
 
@@ -29,8 +28,6 @@ public class ClearRoleCommand implements SubCommand {
 
     @Override
     public boolean execute(CommandSender sender, String[] args){
-        //服务端也能执行（不必是玩家）—— 目标由第 1 参的选择器指定
-        //目标必填：`/role clear` 不再默认给自己
         if(args.length == 0){
             sender.sendMessage(Component.text(PlayerTargets.targetRequired("/role clear <player|@s>")));
             return true;
@@ -39,12 +36,10 @@ public class ClearRoleCommand implements SubCommand {
             handleClear(sender, args[0]);
             return true;
         }
-        //既有行为逐字保留：参数个数不匹配时静默返回（原实现是中央 switch 的 break → return true）
         return true;
     }
 
     private void handleClear(CommandSender sender, String targetName){
-        //目标必填（统一解析：裸名 / @s / 选择器，且必须恰好命中 1 名在线玩家）
         PlayerTargets.Result resolved = PlayerTargets.resolve(sender, targetName);
         Player target = resolved.player();
         if(target == null || !target.isOnline()){
@@ -53,7 +48,6 @@ public class ClearRoleCommand implements SubCommand {
             return;
         }
 
-        //检查是否有角色
         if(!roleManager.hasRole(target)){
             if(target.equals(sender)){
                 sender.sendMessage(Component.text("You have no role yet!"));
@@ -64,7 +58,6 @@ public class ClearRoleCommand implements SubCommand {
             return;
         }
 
-        //移除角色
         boolean success = roleManager.clearRole(target);
         if(success){
             if(target.equals(sender)){

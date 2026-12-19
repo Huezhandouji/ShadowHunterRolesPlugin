@@ -28,58 +28,30 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 二技能：**血腥连斩**（模型：金锭）。
- *
- * <h2>需求</h2>
- * <ul>
- *   <li>向前突进 <b>10 格 / 0.2 秒</b>（4 刻，每刻 2.5 格）；</li>
- *   <li>沿途 <b>r=2</b> 的敌人：<b>12 物理 + 4~6 特殊值</b>；</li>
- *   <li>尝试消耗充能（**最多 1 层**）：沿途敌人各追加 <b>3 真实伤害</b>，自身回复 <b>3 生命</b>
- *       （SanTE ≤ 50 时 +2）；</li>
- *   <li>成功命中任一敌人 ⇒ **CD -6 秒**；</li>
- *   <li>CD 8 秒、耗能 5。</li>
- * </ul>
- *
- * <h2>★★ 口径申报：逐刻位移用 teleport，不用 setVelocity</h2>
- * 需求是"0.2 秒走完 10 格"的**定量**位移；速度法受摩擦/击退/地形影响，落点不可控。
- * 这里逐刻 {@code teleport} 到 {@code 起点 + dir × 2.5 × i}，撞墙即提前收束，
- * 并把 {@code fallDistance} 清零（工程口径：接管位置必须每刻清坠落距离）。
- */
+/** 二技能「血腥连斩」，0.2 秒内逐刻传送突进 10 格并结算沿途伤害，消耗充能可追加真伤与回血，命中敌人返还 6 秒冷却。 */
 public class MikomakoBloodySlashSkill extends Skill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "mikomako_skill_bloody_slash";
 
-    /** 突进总距离（格）。 */
     public static final double DASH_DISTANCE = 10d;
 
-    /** 突进刻数（需求 0.2 秒）。 */
     public static final int DASH_TICKS = 4;
 
-    /** 每刻位移 = 10 / 4 = 2.5 格。 */
     public static final double STEP = DASH_DISTANCE / DASH_TICKS;
 
-    /** 沿途伤害半径（需求 r=2）。 */
     public static final double HIT_RADIUS = 2d;
 
-    /** 物理伤害（需求 12）。 */
     public static final double PHYSICAL = 12d;
 
-    /** 特殊值伤害区间（需求 4~6）。 */
     public static final int SANTE_MIN = 4;
     public static final int SANTE_MAX = 6;
 
-    /** 每层充能的追加真实伤害（需求 3）。 */
     public static final double CHARGE_TRUE = 3d;
 
-    /** 消耗一层充能回复的生命（需求 3）。 */
     public static final double CHARGE_HEAL = 3d;
 
-    /** 命中后缩短的冷却（需求 6 秒）。 */
     public static final int COOLDOWN_REFUND_TICKS = 120;
 
-    /** 10 档：控制余波半径。 */
     public static final double ECHO_RADIUS = 6d;
 
     private EnergyComponent energy;
@@ -99,7 +71,6 @@ public class MikomakoBloodySlashSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 描述符：CD 160 刻 / 耗能 5。 */
     public static final class Specification extends Skill.Specification<MikomakoBloodySlashSkill> {
 
         public Specification() {

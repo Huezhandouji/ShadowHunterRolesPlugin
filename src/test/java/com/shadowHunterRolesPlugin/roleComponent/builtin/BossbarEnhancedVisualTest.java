@@ -12,23 +12,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
-/**
- * BOSS 条**增强视觉**的离线契约测试（2026-10-30 冷识首发；2026-10-31 全量推广）。
- *
- * <h2>为什么这套测试存在</h2>
- * 增强画法的几件事都是"玩家看得见、但服务端不报错"的：箭头有没有在流、TE 越低是不是越灰、
- * 标题属性色对不对、惩罚态有没有换成金色乱码、猎影人的金色箭头有没有随 SAN 变少。
- * 它们一旦写错，编译期与运行期都不会抛异常，只会"看起来不对"。因此这里把渲染抽成的纯函数逐帧钉住：
- * <ol>
- *   <li>影都标题逐字正确（只有箭头 + TE + 数值，没有分段格条）；</li>
- *   <li>影都箭头底色：满 TE = 亮紫（#ff55ff）→ TE 归零 = 深灰（#555555），中间线性单调；</li>
- *   <li>标题属性色：两个阵营都是亮黄（2026-10-31 起 SAN 也改亮黄）；</li>
- *   <li>影都箭头每帧流动；惩罚态 = 金黄乱码 + 移动的「TE」；</li>
- *   <li>猎影人：金色 {@code >>>>>} / {@code <<<<<} + 白色涌动、数量随 SAN 递减、SAN 后仍显示 ENERGY、
- *       SAN 归零不进入乱码态；</li>
- *   <li>BOSS 条进度 = TE / SAN 比例（含越界夹取）。</li>
- * </ol>
- */
+/** 校验 BOSS 条增强视觉渲染纯函数，覆盖影都与猎影人的标题文本、箭头渐变流动、惩罚乱码与进度计算。 */
 public class BossbarEnhancedVisualTest {
 
     private static String plain(Component component) {
@@ -45,7 +29,6 @@ public class BossbarEnhancedVisualTest {
         return count;
     }
 
-    /** 组件树里是否存在指定颜色（Adventure 的样式可能挂在任意层）。 */
     private static boolean hasColor(Component component, TextColor expected) {
         if (expected.equals(component.color())) {
             return true;
@@ -58,10 +41,7 @@ public class BossbarEnhancedVisualTest {
         return false;
     }
 
-    /**
-     * 增强画法**按阵营全量推广**（2026-10-31 用户需求）：影都与猎影人都吃增强画法，
-     * 未识别阵营仍走旧画法（等于一次显式的推广决定）。
-     */
+    /** 影都与猎影人均启用增强画法，未知阵营保留默认画法。 */
     @Test
     public void enhancedVisualsCoverBothFactions() {
         assertTrue("影都必须启用增强视觉", BossbarRoleAttributesDisplayComponent.enhancedFor(Faction.SHADOW));
@@ -70,13 +50,12 @@ public class BossbarEnhancedVisualTest {
         assertFalse("null 阵营不得启用", BossbarRoleAttributesDisplayComponent.enhancedFor(null));
     }
 
-    /** 正常态标题 = 两侧箭头 + 属性名 + 数值（没有分段格条）；SHADOW 的 TE 标题是亮黄。 */
+    /** 正常态标题由两侧箭头、属性名与数值组成。 */
     @Test
     public void normalTitleShowsArrowsAndTeValueOnly() {
         Component title = BossbarRoleAttributesDisplayComponent.enhancedTitle(74, 100, 0, Faction.SHADOW);
         String text = plain(title);
 
-        //精确串：证明箭头与数值的**顺序/空格**也是对的（不是只有字符合集对）
         assertEquals("第 0 帧的完整标题必须逐字正确", ">>>>>> TE 74/100 <<<<<<", text);
         assertFalse("没有分段格条，不能出现方括号: " + text, text.contains("["));
         assertFalse("没有分段格条，不能出现实心格: " + text, text.contains("█"));
@@ -86,7 +65,7 @@ public class BossbarEnhancedVisualTest {
         assertTrue("SHADOW 的 TE 标题必须是亮黄色", hasColor(title, NamedTextColor.YELLOW));
     }
 
-    /** 核心口径：箭头底色满 TE 亮紫 → TE 归零深灰，中间线性单调（只影响标题，不影响条颜色）。 */
+    /** 影都箭头底色随 TE 比例由亮紫线性过渡到深灰。 */
     @Test
     public void teArrowsFadeFromPurpleToGray() {
         assertEquals("满 TE 箭头 = 亮紫", "#FF55FF",
@@ -106,7 +85,6 @@ public class BossbarEnhancedVisualTest {
             assertTrue("红通道必须随 TE 单调增（ratio=" + teRatio + "）", red > previousRed);
             previousRed = red;
         }
-        //满 TE 的标题里能看到亮紫箭头；74/100 时箭头已偏灰、不再是纯亮紫
         assertTrue("满 TE 标题必须含亮紫箭头",
                 hasColor(BossbarRoleAttributesDisplayComponent.enhancedTitle(100, 100, 0, Faction.SHADOW),
                         NamedTextColor.LIGHT_PURPLE));
@@ -115,7 +93,7 @@ public class BossbarEnhancedVisualTest {
                         NamedTextColor.LIGHT_PURPLE));
     }
 
-    /** 标题属性色方案：两个阵营的属性标题色都是亮黄（2026-10-31 起 SAN 由亮紫改亮黄）。 */
+    /** 双阵营正常态属性标题均使用亮黄色。 */
     @Test
     public void titleAttributeColorsFollowFactionScheme() {
         assertEquals("SHADOW 的 TE 标题色 = 亮黄", "#FFFF55",
@@ -137,7 +115,7 @@ public class BossbarEnhancedVisualTest {
         assertTrue("HUNTER 标题保留能量值", plain(hunterTitle).contains("ENERGY 40/100"));
     }
 
-    /** 猎影人箭头数量随 SAN 递减：满 = 5、归零 = 0，且单调不增（"SAN 越少金色 > 也越少"）。 */
+    /** 猎影人金色箭头数量随 SAN 递减并在满值与归零处符合边界。 */
     @Test
     public void hunterArrowCountShrinksWithSan() {
         assertEquals("满 SAN = 5 个箭头", 5, BossbarRoleAttributesDisplayComponent.hunterArrowCount(1f));
@@ -153,7 +131,7 @@ public class BossbarEnhancedVisualTest {
         }
     }
 
-    /** 猎影人标题：金色 >>>>> / <<<<< + 白色涌动 + 亮黄 SAN + 保留 ENERGY。 */
+    /** 猎影人标题包含金色箭头、白色涌动、亮黄 SAN 与 ENERGY 段。 */
     @Test
     public void hunterTitleShowsGoldenArrowsSanAndEnergy() {
         Component title = BossbarRoleAttributesDisplayComponent.hunterEnhancedTitle(100, 100, 40, 100, 0);
@@ -172,7 +150,7 @@ public class BossbarEnhancedVisualTest {
         assertEquals("右侧同步减到 3 个", 3, count(half, "<"));
     }
 
-    /** 猎影人：SAN 归零时仍显示数值与能量（不进入乱码惩罚态），且没有箭头。 */
+    /** 猎影人 SAN 归零时不进入乱码惩罚态，仅隐藏箭头。 */
     @Test
     public void hunterSanZeroKeepsNumbersAndHasNoArrows() {
         Component title = BossbarRoleAttributesDisplayComponent.hunterEnhancedTitle(0, 100, 40, 100, 0);
@@ -185,7 +163,7 @@ public class BossbarEnhancedVisualTest {
         assertFalse("不出现 TE 乱码单词", text.contains("TE "));
     }
 
-    /** 猎影人箭头也在流动：纯文本不变、只有高亮颜色在动；箭头数量不随帧变化。 */
+    /** 猎影人箭头流动时仅改变高亮颜色，不改变纯文本与箭头数量。 */
     @Test
     public void hunterArrowsFlowButKeepText() {
         Component frame0 = BossbarRoleAttributesDisplayComponent.hunterEnhancedTitle(74, 100, 40, 100, 0);
@@ -195,7 +173,7 @@ public class BossbarEnhancedVisualTest {
         assertEquals("箭头数量不随动画变化", 4, count(plain(frame0), ">"));
     }
 
-    /** 流动箭头：每 0.2 秒换一帧 ⇒ 组件（颜色）变，但箭头本体与纯文本不变。 */
+    /** 影都流动箭头按固定节拍切换颜色帧。 */
     @Test
     public void flowingArrowsAnimateEveryFrame() {
         Component frame0 = BossbarRoleAttributesDisplayComponent.enhancedTitle(74, 100, 0, Faction.SHADOW);
@@ -206,7 +184,7 @@ public class BossbarEnhancedVisualTest {
         assertEquals("纯文本不变、只有颜色在动", plain(frame0), plain(frame1));
     }
 
-    /** 惩罚态：金黄乱码 + 会移动的「TE」，且不再显示 TE 数值。 */
+    /** 惩罚态渲染金黄乱码与移动的属性标签并隐藏数值。 */
     @Test
     public void punishmentTitleIsGoldenGarbleWithMovingTe() {
         Component frame0 = BossbarRoleAttributesDisplayComponent.enhancedTitle(0, 100, 0, Faction.SHADOW);
@@ -233,7 +211,7 @@ public class BossbarEnhancedVisualTest {
         return false;
     }
 
-    /** BOSS 条进度 = TE 比例（越少越短），并夹在 0~1。 */
+    /** BOSS 条进度等于特殊值比例并夹取在 0 到 1 之间。 */
     @Test
     public void bossbarProgressFollowsTeRatio() {
         assertEquals(1.0f, BossbarRoleAttributesDisplayComponent.ratio(100, 100), 0.0001f);

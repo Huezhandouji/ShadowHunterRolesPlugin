@@ -15,29 +15,11 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * `SanTEComponent` 的两族**离线**单测：
- * <ol>
- *   <li><b>组件操作面</b>；</li>
- *   <li><b>监听器列表</b>（用户裁定「改用监听器列表，其他类只需要添加 {@code Consumer}」）。</li>
- * </ol>
- * <p>构造法照 `EnergyComponentOperationTest` 同形：
- * `new SanTEComponent(id, new ComponentServicesPort(null, null, null), max)`
- * —— 服务集空桩 + **记录型假件**（JDK {@code Consumer}，不新增平行通道）。
- *
- * <p>两条通道（与生产的分工逐字一致）：**平台侧通道** = 名单里 owner = **组件自身**的那一条
- * ⇒ 写入路径直调它（无变化写入也调、异常照常上抛）；**订阅者通道** = owner 为**别的组件**的登记
- * ⇒ 生产里由容器在派发边界通知，离线单测用 {@link SanTEComponent#notifyListeners} 显式驱动。
- * 两族假件都是 {@code Consumer}（{@link RecordingListener}，比"写一个实现类"更简单）。
- */
+/** 校验 {@code SanTEComponent} 的操作面动词、动态上下限配置、惩罚阈值与监听器列表语义。 */
 public class SanTEComponentOperationTest {
 
     private static final int MAX = 100;
 
-    /**
-     * **记录型监听器** —— 一个 {@code Consumer} 把每次载荷记下来即可（**不再需要任何自定义接口**）；
-     * 它既当**平台侧回调**（owner = 组件自身登记），也当**订阅者**（owner = 别的组件登记）。
-     */
     private static final class RecordingListener implements Consumer<SanTEComponent.Change> {
         final List<SanTEComponent.Change> seen = new ArrayList<>();
 
@@ -47,29 +29,25 @@ public class SanTEComponentOperationTest {
         }
     }
 
-    /** 订阅者用的假 owner（任意组件 —— 名单只按引用相等比较，不看具体类型）。 */
     private static final class StubOwner extends RoleComponent {
         StubOwner() { super("stubOwner", new ComponentServicesPort(null, null, null)); }
     }
 
-    /** 订阅者共用的 owner 实例（幂等判据要的是**同一个** owner）。 */
     private static final StubOwner SUBSCRIBER = new StubOwner();
 
-    /** 带**平台侧登记**（owner = 组件自身）的组件：写入路径会直调它。 */
     private static SanTEComponent newComponent(RecordingListener platform) {
         SanTEComponent sante = new SanTEComponent("sante", new ComponentServicesPort(null, null, null), MAX);
         sante.addListener(sante, platform);
         return sante;
     }
 
-    /** 不带平台侧登记的组件（只有订阅者名单 ⇒ 便于逐条核对名单语义）。 */
     private static SanTEComponent newComponent() {
         return new SanTEComponent("sante", new ComponentServicesPort(null, null, null), MAX);
     }
 
-    // ───────── 组件操作面 ─────────
+    // ===== 组件操作面与上下限 =====
 
-    /** 写入动词回「写后值」；读动词回当前值（与能量组件同风格）。 */
+    /** 写入动词返回写后值，读动词返回当前值。 */
     @Test
     public void writeVerbsReturnPostValueAndReadVerbsReturnCurrent() {
         RecordingListener platform = new RecordingListener();
@@ -84,9 +62,7 @@ public class SanTEComponentOperationTest {
         assertTrue("平台侧通道被走到（零新增通道 ✓）", platform.seen.size() >= 3);
     }
 
-    // ───────── 上限写口（角色进化档位用；经用户批准的框架边界改动）─────────
-
-    /** 上限上调：current 不变、上限抬高后可在新边界内写满。 */
+    /** 上调上限时保持当前值不变并放宽写入边界。 */
     @Test
     public void setMaxRaisesCapAndKeepsCurrent() {
         SanTEComponent sante = newComponent();
@@ -98,7 +74,7 @@ public class SanTEComponentOperationTest {
         assertEquals("新上限内可写满", 150, sante.current());
     }
 
-    /** 上限下调：current 夹回新上限，且只有当前值真的被夹动时才通知订阅者。 */
+    /** 下调上限时将当前值夹取到新上限并通知订阅者。 */
     @Test
     public void setMaxClampsCurrentAndNotifiesOnlyOnRealChange() {
         RecordingListener subscriber = new RecordingListener();
@@ -117,7 +93,7 @@ public class SanTEComponentOperationTest {
         assertEquals("current 未变 ⇒ 不再通知", 1, subscriber.seen.size());
     }
 
-    /** 负上限按 0 处理（与构造期同一归一规则）。 */
+    /** 负上限按 0 归一处理。 */
     @Test
     public void setMaxTreatsNegativeAsZero() {
         SanTEComponent sante = newComponent();
@@ -126,7 +102,7 @@ public class SanTEComponentOperationTest {
         assertEquals("current 夹到 0", 0, sante.current());
     }
 
-    /** 未知动词（含大小写差异）⇒ 未识别 ⇒ null（不改状态）。 */
+    /** 未知动词或大小写不符返回 {@code null} 且不改状态。 */
     @Test
     public void unknownVerbIsRejected() {
         SanTEComponent sante = newComponent(new RecordingListener());
@@ -137,7 +113,7 @@ public class SanTEComponentOperationTest {
         assertEquals("未知动词不得改状态", 40, sante.current());
     }
 
-    /** 空 / 空白 / null payload ⇒ null（已在 javadoc 写明）。 */
+    /** 空串、空白或 {@code null} 载荷返回 {@code null}。 */
     @Test
     public void emptyPayloadIsRejected() {
         SanTEComponent sante = newComponent(new RecordingListener());
@@ -146,7 +122,7 @@ public class SanTEComponentOperationTest {
         assertNull("空白", sante.onOperationCommand("   "));
     }
 
-    /** 参数非法（非数字 / 负数 / 溢出 / 个数不对）⇒ null。 */
+    /** 非法参数返回 {@code null}。 */
     @Test
     public void malformedArgumentsAreRejected() {
         SanTEComponent sante = newComponent(new RecordingListener());
@@ -158,7 +134,7 @@ public class SanTEComponentOperationTest {
         assertNull("只读动词带参", sante.onOperationCommand("current 1"));
     }
 
-    /** 写入超上限 ⇒ 走既有 clamp（回写后值 = 上限，不是请求值）。 */
+    /** 写入超上限时夹取并返回上限值。 */
     @Test
     public void setAboveMaxIsClampedByExistingPath() {
         SanTEComponent sante = newComponent(new RecordingListener());
@@ -166,7 +142,7 @@ public class SanTEComponentOperationTest {
         assertEquals(MAX, sante.current());
     }
 
-    /** 边界：`decrease` 不足 ⇒ **已识别**（回非空），且夹在 min 之上（2026-10-30 起下界 = min，可为负）。 */
+    /** 扣减不足时夹取到有效下限并返回当前值。 */
     @Test
     public void decreaseBelowZeroStaysRecognisedAndClampsAtMin() {
         SanTEComponent sante = newComponent(new RecordingListener());
@@ -177,7 +153,7 @@ public class SanTEComponentOperationTest {
         assertTrue("不得低于 min", sante.current() >= SanTEComponent.SANTE_MIN);
     }
 
-    /** `set 0` 是合法写入（0 是被允许的边界值）。 */
+    /** 写入 0 为合法边界值。 */
     @Test
     public void zeroIsAValidWrite() {
         SanTEComponent sante = newComponent(new RecordingListener());
@@ -186,16 +162,9 @@ public class SanTEComponentOperationTest {
         assertEquals("gain 3 ⇒ 3", "3", sante.onOperationCommand("gain 3"));
     }
 
-    // ───────── 监听器列表（只添加 Consumer）─────────
+    // ===== 监听器列表 =====
 
-    /**
-     * 载荷与顺序（**行为等价的核心**）：监听器收到的 {@code previous}/{@code current} 与
-     * `set` 的 clamp 结果逐条一致，且顺序 = **添加先后**。
-     * <p>对照旧形态：`onSanTEChange(int pre, int now)` 的两个入参**原样**搬进 {@code Change} 记录。
-     * <p>**写入路径自己就通知订阅者**（`set` → {@link SanTEComponent#notifyListeners}）——
-     * 与 {@code EnergyComponent} 逐字同形 ⇒ 离线单测**不需要**再手工补一次派发。
-     * <p>（生产路径里容器另有一层派发，带 `pre == now` 真变化闸门与逐条 `guardedCall`。）
-     */
+    /** 监听器按添加顺序收到与夹取结果一致的变更载荷。 */
     @Test
     public void listenersReceiveChangeWithPreviousAndCurrentInRegistrationOrder() {
         SanTEComponent sante = newComponent();
@@ -205,8 +174,8 @@ public class SanTEComponentOperationTest {
         sante.addListener(SUBSCRIBER, second);
 
         assertEquals("添加两条监听", 2, sante.listenerCount());
-        sante.set(40);                 // 100 → 40（写入路径自行通知 ⇒ 每条收到 1 次）
-        sante.set(500);                // 40 → 100（clamp 到上限）
+        sante.set(40);                 
+        sante.set(500);                
 
         assertEquals("第一条收到两次", 2, first.seen.size());
         assertEquals("第一条载荷 = 100→40", 100, first.seen.get(0).previous());
@@ -216,21 +185,15 @@ public class SanTEComponentOperationTest {
         assertEquals("两条载荷逐条相同", first.seen.get(0).current(), second.seen.get(0).current());
     }
 
-    /**
-     * **回归**（真 bug 的判据）：SanTE **归零**时订阅者**必须**收到那条变更。
-     *
-     * <p>曾经的形态：写入路径只通知 `owner == 本组件` 的那条（"平台侧"），而**产线上不存在**这样的登记
-     * ⇒ `decrease` 到 0 时**没有任何订阅者被通知** ⇒ 依赖"归零即结束"的技能（例：红的黯然销魂）
-     * 永远不结束。本测试锁住"归零必达"。
-     */
+    /** 特殊值归零时必须向订阅者派发变更通知。 */
     @Test
     public void decreaseToZeroNotifiesSubscribers() {
         SanTEComponent sante = newComponent();
         RecordingListener subscriber = new RecordingListener();
         sante.addListener(SUBSCRIBER, subscriber);
 
-        sante.set(10);                 // 100 → 10
-        sante.decrease(10);            // 10 → 0（归零）
+        sante.set(10);                 
+        sante.decrease(10);            
 
         assertEquals("写入两次 ⇒ 两条通知", 2, subscriber.seen.size());
         SanTEComponent.Change zeroing = subscriber.seen.get(subscriber.seen.size() - 1);
@@ -238,11 +201,7 @@ public class SanTEComponentOperationTest {
         assertEquals("归零那条的当前值 = 0", 0, zeroing.current());
     }
 
-    /**
-     * **写入路径同时到达「平台侧登记」与「订阅者」**：
-     * {@code set(...)} 无条件通知名单里的**每一条**（**无变化**的写入也通知 —— 事件发布时机不变），
-     * 与 {@code EnergyComponent} 同形。
-     */
+    /** 写入路径无条件通知名单内全部监听器，包含无变化写入。 */
     @Test
     public void writePathNotifiesEveryListenerEntry() {
         RecordingListener platform = new RecordingListener();
@@ -259,10 +218,7 @@ public class SanTEComponentOperationTest {
         assertEquals("两边载荷一致", platform.seen.get(1).current(), subscriber.seen.get(1).current());
     }
 
-    /**
-     * 移除语义 = **按引用相等**：移除后的监听器**不再收到**通知；不在名单里的登记是 **no-op**
-     * （返回 {@code false}，与旧 `unsubscribe` 的 no-op 语义逐字等价）。
-     */
+    /** 按引用移除监听器后不再接收通知，移除未登记项为空操作。 */
     @Test
     public void removeListenerIsByReferenceAndIdempotent() {
         SanTEComponent sante = newComponent();
@@ -282,11 +238,7 @@ public class SanTEComponentOperationTest {
         assertEquals("名单清空", 0, sante.listenerCount());
     }
 
-    /**
-     * 幂等：**同一 owner + 同一监听器实例**重复添加**不重复登记**（与旧 `subscribe` 的幂等语义一致）。
-     * <p>**两个不同的 lambda 即使代码相同也是两个实例** ⇒ 不幂等 —— 这正是"按引用相等"的
-     * 直接推论，也是消费者必须**把登记实例存进字段**的原因（两个既有消费者都已照此迁移）。
-     */
+    /** 相同 owner 与相同监听器实例重复登记时保持幂等。 */
     @Test
     public void addListenerIsIdempotentForTheSameInstance() {
         SanTEComponent sante = newComponent();
@@ -301,10 +253,7 @@ public class SanTEComponentOperationTest {
         assertEquals("只收到一次通知（不是两次 ✓）", 1, once.seen.size());
     }
 
-    /**
-     * **遍历期间增删的安全**：遍历中新增/移除监听器
-     * ⇒ 不抛 {@code ConcurrentModificationException}，且**不影响本次遍历**（快照语义）。
-     */
+    /** 遍历期间增删监听器不抛出并发修改异常且不影响本次遍历。 */
     @Test
     public void mutatingListenersDuringIterationIsSafe() {
         SanTEComponent sante = newComponent();
@@ -312,7 +261,6 @@ public class SanTEComponentOperationTest {
         RecordingListener existing = new RecordingListener();
         SanTEComponent.Listener existingEntry = sante.addListener(SUBSCRIBER, existing);
 
-        //遍历途中：先移除自己、再新增一条 —— 两者都不得影响本趟（快照 = 进入时已定）
         sante.forEachListener(entry -> {
             sante.removeListener(existingEntry);
             sante.addListener(SUBSCRIBER, late);
@@ -325,9 +273,9 @@ public class SanTEComponentOperationTest {
         assertEquals("新加者从下一趟起收到", 1, late.seen.size());
     }
 
-    // ───────── 每角色 TE/SAN 配置（2026-10-30 框架改进）─────────
+    // ===== 每角色特殊值与惩罚配置 =====
 
-    /** 默认配置 = 100 / -999 / 阈值 0 / 惩罚开启；**有效下界 = min = -999**（2026-10-30 起惩罚不再钉值）。 */
+    /** 默认配置下有效下界为 {@code min}，惩罚不再将数值钉死。 */
     @Test
     public void defaultConfigurationMatchesLegacyBehaviour() {
         SanTEComponent.Configuration config = SanTEComponent.Configuration.DEFAULT;
@@ -344,7 +292,7 @@ public class SanTEComponentOperationTest {
         assertEquals("默认有效下界 = -999", -999, sante.floor());
     }
 
-    /** 自定义上限 / 下限 / 阈值：clamp 用 **min**（阈值只决定惩罚触发点）。 */
+    /** 自定义上下限按 {@code min} 夹取，阈值仅决定惩罚触发点。 */
     @Test
     public void customBoundsAndThresholdAreHonoured() {
         SanTEComponent.Configuration config = new SanTEComponent.Configuration(150, -500, -100, true);
@@ -358,14 +306,13 @@ public class SanTEComponentOperationTest {
         sante.set(9999);
         assertEquals("高于上限 ⇒ 夹到 150", 150, sante.current());
 
-        //运行期改上限：current 夹回新上限，有效下界同步收紧
         sante.set(150);
         sante.setMax(120);
         assertEquals("setMax 后 current 夹到 120", 120, sante.current());
         assertEquals("上限 120", 120, sante.max());
     }
 
-    /** 下限生效（默认 -999）：TE 可以真的降到负数（惩罚期间被攻击也会掉，不再钉值）。 */
+    /** 默认下限允许特殊值降至负数。 */
     @Test
     public void punishmentDisabledAllowsNegativeDownToMin() {
         SanTEComponent.Configuration config = SanTEComponent.Configuration.DEFAULT
@@ -383,7 +330,7 @@ public class SanTEComponentOperationTest {
         assertEquals("从负数往上加", -200, sante.current());
     }
 
-    /** 描述符的链式 setter：完全不写 = 默认；写哪项改哪项。 */
+    /** 描述符链式配置仅覆写显式设置项。 */
     @Test
     public void specificationFluentSettersCompose() {
         SanTEComponent.Specification defaults = new SanTEComponent.Specification();
@@ -402,7 +349,7 @@ public class SanTEComponentOperationTest {
         assertEquals("有效下界 = min（惩罚关闭）", -600, created.floor());
     }
 
-    /** 操作面新增读口 min / threshold / floor；set 允许负数（按有效下界 clamp）。 */
+    /** 操作面支持读取上下限与阈值，并允许在有效下界内写入负数。 */
     @Test
     public void operationExposesBoundsAndAllowsNegativeSet() {
         SanTEComponent defaultComponent = newComponent(new RecordingListener());
@@ -418,9 +365,7 @@ public class SanTEComponentOperationTest {
         assertNull("gain 的方向参数仍必须非负", negative.onOperationCommand("gain -1"));
     }
 
-    /**
-     * 惩罚触发阈值是**纯函数**（默认 0）：`current <= threshold` 即触发；角色可把阈值调到负数。
-     */
+    /** 惩罚阈值判定为纯函数，当前值不高于阈值即触发。 */
     @Test
     public void punishmentTriggerUsesConfiguredThreshold() {
         assertTrue("默认：降到 0 触发", DefaultSanTEZeroPunishment.triggersPunishment(0, 0));
@@ -430,7 +375,7 @@ public class SanTEComponentOperationTest {
         assertFalse("自定义阈值 -50：-49 还不触发", DefaultSanTEZeroPunishment.triggersPunishment(-50, -49));
     }
 
-    /** 惩罚组件的节奏/强度可自定义；不写 = 100 刻 / 3 跳 / 10%（与改动前一致）。 */
+    /** 惩罚周期、跳数与伤害比例支持自定义并保持合理默认值。 */
     @Test
     public void punishmentSpecificationDefaultsAndTunables() {
         DefaultSanTEZeroPunishment.Specification defaults =
@@ -446,7 +391,6 @@ public class SanTEComponentOperationTest {
         assertEquals(5, custom.beats());
         assertEquals(6.5d, custom.damagePerBeatPercentOfMaxHealth(), 0.0001d);
 
-        //非法值归一：时长/跳数至少 1，伤害百分比非负
         DefaultSanTEZeroPunishment.Specification normalized =
                 new DefaultSanTEZeroPunishment.Specification()
                         .setStunTicks(0).setBeats(-3).setDamagePerBeatPercentOfMaxHealth(-1d);
@@ -455,7 +399,7 @@ public class SanTEComponentOperationTest {
         assertEquals(0d, normalized.damagePerBeatPercentOfMaxHealth(), 0.0001d);
     }
 
-    /** 惩罚**不再钉值**：组件不得再覆写 {@code update()} 逐 tick 写 SanTE；阈值也不影响有效下界。 */
+    /** 惩罚组件不再每刻强制改写特殊值，阈值不影响有效下界。 */
     @Test
     public void punishmentNoLongerPinsSanTe() {
         for (Method method : DefaultSanTEZeroPunishment.class.getDeclaredMethods()) {
@@ -466,7 +410,7 @@ public class SanTEComponentOperationTest {
                 -999, SanTEComponent.Configuration.DEFAULT.withPunishmentThreshold(-100).effectiveFloor());
     }
 
-    /** 空值面：{@code null} owner / {@code null} 监听器 ⇒ 忽略（回 {@code null}，旧 `subscribe(null)` 同义）。 */
+    /** 空 owner 或空监听器安全忽略。 */
     @Test
     public void nullInputsAreIgnored() {
         SanTEComponent sante = newComponent();
@@ -477,12 +421,7 @@ public class SanTEComponentOperationTest {
         assertFalse("移除一条从未登记的 ⇒ false", sante.removeListener(new SanTEComponent.Listener(sante, change -> { })));
     }
 
-    /**
-     * **旧订阅面确已删除**（"删除旧嵌套接口与旧入口"的判据，用**反射**离线核验）：
-     * `Subscriber` 类型与 `subscribe` / `unsubscribe` / `subscriberCount` / `forEachSubscriber` 四个入口
-     * **都不存在**；`ChangeSink` 类型与 `onSanTEChanged` 单播入口**也都不存在**
-     * （平台侧通道已改成构造期给出的 JDK {@code Consumer} ⇒ 名单里没有它的一条）。
-     */
+    /** 校验已废弃的旧订阅接口与单播字段不再存在。 */
     @Test
     public void legacySubscriberSurfaceIsGone() {
         for (Class<?> nested : SanTEComponent.class.getDeclaredClasses()) {

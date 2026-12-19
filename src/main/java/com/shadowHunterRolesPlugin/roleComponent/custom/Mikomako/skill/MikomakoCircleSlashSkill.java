@@ -31,64 +31,34 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 三技能：**圆弧斩**（模型：烈焰膏）。
- *
- * <h2>需求</h2>
- * <ul>
- *   <li>引导 <b>0.8 秒</b>：自身<b>缓慢 IV + 抗性 III</b>；</li>
- *   <li>引导完毕：弓箭命中声 ⇒ 对周围 <b>8 格</b>（SanTE ≤ 40 时 <b>9 格</b>）敌人
- *       <b>14 物理 + 4~6 特殊值</b>，每命中一名敌人回复 <b>4 生命</b>；</li>
- *   <li>尝试消耗充能（最多 1 层）：范围内敌人各追加 <b>3 真实伤害</b>，每名敌人额外回复 <b>4 生命</b>
- *       （SanTE ≤ 50 时再 +2）；</li>
- *   <li>CD 6 秒、耗能 10；</li>
- *   <li>表现：起手金红边缘 → 从左手边甩出红金冲击波快速转满一圈 → 命中者身上翻滚菱形。</li>
- * </ul>
- *
- * <h2>★★ 口径申报：引导期间的减速/抗性用 Buff 组件记账</h2>
- * 走 {@code buff.applyPotionEffect} 而不是 {@code player.addPotionEffect}：角色被清 / 换角色时
- * 由 Buff 组件统一回收，不会把"缓慢 IV"留在玩家身上。
- */
+/** 三技能「圆弧斩」，引导 0.8 秒获得缓慢与抗性，随后对周围 8 格（40 档 9 格）敌人造成范围伤害、回血与充能追加真伤。 */
 public class MikomakoCircleSlashSkill extends Skill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "mikomako_skill_circle_slash";
 
-    /** 引导时长（刻）—— 需求 0.8 秒。 */
     public static final int CHANNEL_TICKS = 16;
 
-    /** 引导期间缓慢等级 IV ⇒ amplifier 3。 */
     public static final int CHANNEL_SLOW_AMPLIFIER = 3;
 
-    /** 引导期间抗性等级 III ⇒ amplifier 2。 */
     public static final int CHANNEL_RESIST_AMPLIFIER = 2;
 
-    /** 基础范围（需求 8 格）。 */
     public static final double RADIUS = 8d;
 
-    /** 40 档额外范围（需求 +1 格）。 */
     public static final double RADIUS_BONUS = 1d;
 
-    /** 物理伤害（需求 14）。 */
     public static final double PHYSICAL = 14d;
 
-    /** 特殊值伤害区间（需求 4~6）。 */
     public static final int SANTE_MIN = 4;
     public static final int SANTE_MAX = 6;
 
-    /** 每名敌人回复（需求 4）。 */
     public static final double HEAL_PER_ENEMY = 4d;
 
-    /** 消耗一层充能：每名敌人追加真实伤害（需求 3）。 */
     public static final double CHARGE_TRUE = 3d;
 
-    /** 消耗一层充能：每名敌人额外回复（需求 4）。 */
     public static final double CHARGE_HEAL_PER_ENEMY = 4d;
 
-    /** 冲击波动画刻数（一圈）。 */
     public static final int SWEEP_TICKS = 10;
 
-    /** 10 档控制余波半径。 */
     public static final double ECHO_RADIUS = 6d;
 
     private EnergyComponent energy;
@@ -109,7 +79,6 @@ public class MikomakoCircleSlashSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 描述符：CD 120 刻 / 耗能 10。 */
     public static final class Specification extends Skill.Specification<MikomakoCircleSlashSkill> {
 
         public Specification() {
@@ -170,7 +139,6 @@ public class MikomakoCircleSlashSkill extends Skill {
             voice.sayMoment(caster, MikomakoFloatingTextComponent.MOMENT_SKILL_CIRCLE);
         }
 
-        // 引导开始：真实半径的范围红环 + 第一个字
         final double radius = RADIUS
                 + (MikomakoMadness.circleReachBonus(sante.current()) ? RADIUS_BONUS : 0d);
         MikomakoVfx.channelRange(caster.getLocation(), radius, 0);
@@ -237,7 +205,6 @@ public class MikomakoCircleSlashSkill extends Skill {
         }
 
         double heal = HEAL_PER_ENEMY * victims.size() + MikomakoMadness.healBonus(san) * victims.size();
-        // 需求：充能层数**只在命中敌人时**才尝试消耗（空砍不扣层）
         int used = victims.isEmpty() ? 0 : charge.consume(1);
         if (used > 0) {
             for (Player victim : victims) {
@@ -260,7 +227,6 @@ public class MikomakoCircleSlashSkill extends Skill {
         playSweep(center, radius, victims, used > 0, forward);
     }
 
-    /** 引导文案：金色、逐字浮现（"圆" → "圆弧" → "圆弧~"），走 subtitle 不挡准星。 */
     private void showChannelText(Player player, String text) {
         player.showTitle(Title.title(
                 Component.empty(),
@@ -268,7 +234,6 @@ public class MikomakoCircleSlashSkill extends Skill {
                 Title.Times.times(Duration.ZERO, Duration.ofMillis(700), Duration.ofMillis(120))));
     }
 
-    /** 出刀：屏幕正中一个金色的「斩！」。 */
     private void showSlashTitle(Player player) {
         player.showTitle(Title.title(
                 Component.text("斩！", NamedTextColor.GOLD).decorate(TextDecoration.BOLD),
@@ -276,7 +241,6 @@ public class MikomakoCircleSlashSkill extends Skill {
                 Title.Times.times(Duration.ZERO, Duration.ofMillis(450), Duration.ofMillis(150))));
     }
 
-    /** 冲击波：从**左手边**（90°）起、角度递减向右手推进，每刻 36°，十刻转满一圈。 */
     private void playSweep(Location center, double radius, List<Player> victims, boolean charged,
                            Vector forward) {
         final int[] step = {0};

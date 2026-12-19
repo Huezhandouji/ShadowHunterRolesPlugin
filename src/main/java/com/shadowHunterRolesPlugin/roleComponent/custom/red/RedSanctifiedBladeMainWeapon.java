@@ -21,21 +21,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 「红」主武器：**纯白之刺**（铁剑）。
- *
- * <ul>
- *   <li>左键 = **前方锥形穿刺**：触及范围内所有敌人，各 8 物理 + 3~6 特殊值，并挂 5 层流血；</li>
- *   <li>CD **0.3 秒**（6 刻）；</li>
- *   <li>声音：起手僵尸破门；命中玻璃碎裂 + 敲铁；</li>
- *   <li>特效：面前画圆 → 四分之一处四根短柱 → 圆心竖起主穿刺柱，柱身缠绕螺旋；命中喷血。</li>
- * </ul>
- *
- * <p>武器在「贯通新生」施放期间被禁用（读该技能的 {@code isCasting()}）；大招期间 +3 伤害。
- */
+/** 「红」主武器「纯白之刺」（铁剑），攻击冷却 0.3 秒，左键发动前方锥形穿刺造成 8 点物理与 3 到 6 点特殊值伤害并附加 5 层流血，一技能施放期间禁用，大招期间伤害加 3。 */
 public class RedSanctifiedBladeMainWeapon extends MainWeapon {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "red_sanctified_blade_main_weapon";
 
     public static final double PHYSICAL = 8d;
@@ -47,7 +35,6 @@ public class RedSanctifiedBladeMainWeapon extends MainWeapon {
     public static final int COOLDOWN_TICKS = 6;
     public static final double ULT_DAMAGE_BONUS = 3d;
 
-    /** 攻速修饰符键（+100 ⇒ 无攻击冷却）。 */
     private static final NamespacedKey ATTACK_SPEED_KEY = KeyFactory.Registry.of("red_attack_speed");
 
     private VitalsComponent vitals;
@@ -63,7 +50,6 @@ public class RedSanctifiedBladeMainWeapon extends MainWeapon {
         super(id, services, specification);
     }
 
-    /** 描述符。 */
     public static final class Specification extends MainWeapon.Specification<RedSanctifiedBladeMainWeapon> {
 
         public Specification() {
@@ -109,9 +95,7 @@ public class RedSanctifiedBladeMainWeapon extends MainWeapon {
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
             meta.setUnbreakable(true);
-            // 需求 4：主武器常驻附魔光效
             meta.setEnchantmentGlintOverride(true);
-            // 需求 1：攻击速度压到 100（先移除再添加，避免重绘叠加）
             meta.removeAttributeModifier(Attribute.ATTACK_SPEED);
             meta.addAttributeModifier(Attribute.ATTACK_SPEED, new AttributeModifier(
                     ATTACK_SPEED_KEY, 100d, AttributeModifier.Operation.ADD_NUMBER));
@@ -139,7 +123,6 @@ public class RedSanctifiedBladeMainWeapon extends MainWeapon {
         }
     }
 
-    /** 前方锥形穿刺。 */
     private void pierce() {
         Player attacker = svc().self().player();
         if (attacker == null || isCoolingDown() || !canUse()) {

@@ -13,20 +13,14 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 锁住装配期校验的纯半边：空 id / 重复 id 都要 fail-fast，正常装配要成功；
- * 栏位冲突**不**归装配期（见下）。
- * <p>能单测的原因：{@link Role.Builder} 的校验只读装配期内的一张小表（id 去重 + 栏位占用），
- * 不建实例、不碰 Bukkit 注册表，因此离线可跑（组件实例化发生在 {@code RoleInstance} 里，不在装配期）。
- * <p>文案冻结：`… already registered: …` 与 `Slot N is already occupied by '…'.` 逐字一致。
- */
+/** 校验 {@link Role.Builder} 装配期的空 id、跨类型重复 id 校验与不可变快照行为。 */
 public class AssemblyValidationTest {
 
     private static Role.Builder builder(String id) {
         return new Role.Builder(id);
     }
 
-    /** fail-fast ①：角色 id 为空 ⇒ IllegalArgumentException。 */
+    /** 角色 id 为空时抛出 {@link IllegalArgumentException}。 */
     @Test
     public void roleIdMustNotBeEmpty() {
         assertThrows(IllegalArgumentException.class, () -> new Role.Builder(""));
@@ -34,7 +28,7 @@ public class AssemblyValidationTest {
         assertThrows(IllegalArgumentException.class, () -> new Role.Builder(null));
     }
 
-    /** fail-fast ②：组件 id 为空 ⇒ IllegalArgumentException。 */
+    /** 组件 id 为空时抛出 {@link IllegalArgumentException}。 */
     @Test
     public void componentIdMustNotBeEmpty() {
         Role.Builder b = builder("r");
@@ -42,7 +36,7 @@ public class AssemblyValidationTest {
                 () -> b.addComponent("", new MikomakoBloodySlashSkill.Specification().setSlot(1)));
     }
 
-    /** fail-fast ③：id 去重是**跨类型**的（技能/被动共用同一命名空间）⇒ 文案点名类型词。 */
+    /** 技能与被动共用命名空间，跨类型重复 id 时抛出异常。 */
     @Test
     public void duplicateIdIsRejectedAcrossFamilies() {
         Role.Builder b = builder("r");
@@ -57,17 +51,7 @@ public class AssemblyValidationTest {
                 () -> b2.addComponent("c_a", new MikomakoBloodySlashSkill.Specification().setSlot(1)));
     }
 
-    /**
-     * 栏位冲突的判据已从装配期移到"实例登记期"（口径变更的守卫）。
-     *
-     * <p>装配器**不再**认识栏位（快照里没有它），因此两个组件声明同一栏位时，
-     * {@code addComponent} **不再抛异常** —— 冲突由
-     * {@code HotbarRenderComponent#registerSlot}（{@code ActiveComponent#awake()} 里调用）
-     * 用同一句冻结文案 {@code Slot N is already occupied by 'X'.} 抛出。
-     *
-     * <p>本用例锁住"装配期确实放行了"这一事实：否则有人把校验加回装配期，
-     * 就会与"栏位归渲染组件仲裁"的单一判据重复（两处判据必须只有一处，见 {@code 组件模型.md} §6.4）。
-     */
+    /** 栏位冲突不在装配期拒绝，交由热键栏渲染组件在登记期仲裁。 */
     @Test
     public void assemblyNoLongerRejectsDuplicateSlots() {
         Role.Builder b = builder("r");
@@ -76,16 +60,14 @@ public class AssemblyValidationTest {
         MikomakoCircleSlashSkill.Specification specB = new MikomakoCircleSlashSkill.Specification();
         specB.setSlot(1);
 
-        //装配期放行（不再抛）—— 冲突留给渲染组件的登记期
         b.addComponent("c_a", specA);
         b.addComponent("c_b", specB);
 
-        //两侧各自都"声明了栏位 1"（真值在描述符里，未被装配期改动）
         assertEquals(1, (int) specA.slotOrNull());
         assertEquals(1, (int) specB.slotOrNull());
     }
 
-    /** 正常装配：build() 成功、栏位由描述符持有、组件数正确。 */
+    /** 正常装配成功并保留描述符栏位与组件数量。 */
     @Test
     public void validAssemblySucceeds() {
         Role.Builder b = builder("r");
@@ -98,22 +80,19 @@ public class AssemblyValidationTest {
         Role role = b.build();
         assertNotNull(role);
         assertEquals(2, role.getComponents().size());
- //栏位值**只**住在描述符里（条目与 Role 实例都不再持有）⇒ 断言读描述符本身
- //（与渲染组件读 `specification().slot()` 同一来源）
         assertEquals(1, (int) specA.slotOrNull());
         assertEquals(2, (int) specB.slotOrNull());
         assertTrue(role.getSkillIds().contains("c_a"));
         assertTrue(role.getSkillIds().contains("c_b"));
     }
 
-    /** 同一份描述符实例被两个角色共享时：后手改动影响不到先手（条目只持有不可变快照）。 */
+    /** 同一描述符被多个角色共享时，后续修改不影响已构建角色。 */
     @Test
     public void sharedSpecificationIsFrozenAtFirstAssembly() {
         MikomakoCircleSlashSkill.Specification spec = new MikomakoCircleSlashSkill.Specification();
         spec.setSlot(5);
         Role r1 = builder("r1").addComponent("c_x", spec).build();
         assertThrows(IllegalStateException.class, () -> spec.setSlot(6));
- //同上：读描述符自身的栏位（冻结后仍可读）
         assertEquals(5, (int) spec.slotOrNull());
     }
 }

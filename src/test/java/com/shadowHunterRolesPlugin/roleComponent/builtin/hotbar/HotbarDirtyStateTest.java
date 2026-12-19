@@ -7,29 +7,20 @@ import org.junit.Test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * **帧末 flush 的状态机半边**：`HotbarRenderComponent` 的
- * `markDirty()` / `isDirty()` / `clearDirty()` 是**纯状态机**：三个方法只碰脏标记与变化基线、不碰服务集。
- * <p>能单测的原因：构造组件用**空服务集桩**（`new ComponentServicesPort(null, null, null)`，
- * 与 `CapabilityDispatchTest` / `EnergyComponentOperationTest` 同一形态），
- * 断言不需要 Bukkit、不需要服务器、不需要背包 ⇒ 离线可跑。
- * <p>运行半边（"帧末只刷一次 / 刷完清脏"）仍留运行级：那要真背包写入计数。
- * <p>本测试**不反射私有字段**：全部通过公开方法观察。
- */
+/** 校验 {@code HotbarRenderComponent} 脏标记状态机的初始状态、置脏与幂等清脏行为。 */
 public class HotbarDirtyStateTest {
 
-    /** 空服务集桩（本测试只驱动状态机，不碰玩家 / 容器 / 角色信息服务）。 */
     private static HotbarRenderComponent component() {
         return new HotbarRenderComponent("hotbarRender", new ComponentServicesPort(null, null, null));
     }
 
-    /** 初值 = true（构造后的首刷必须有机会发生，即使没人置脏）。 */
+    /** 初始脏标记为 true 以保证首帧渲染。 */
     @Test
     public void startsDirtySoTheFirstFlushAlwaysRuns() {
         assertTrue("构造期初值必须是脏的（否则首位 flush 会被跳过）", component().isDirty());
     }
 
-    /** 三方法的状态迁移：脏 →（清）→ 干净 →（置）→ 脏，且清脏是幂等的。 */
+    /** 脏标记按置脏、清脏、再置脏迁移且清脏幂等。 */
     @Test
     public void dirtyTransitionsAreExactlyTheThreeMethods() {
         HotbarRenderComponent component = component();
@@ -48,7 +39,7 @@ public class HotbarDirtyStateTest {
         assertFalse(component.isDirty());
     }
 
-    /** 状态机不依赖服务集：三个脏标记方法在空桩下依然可用（这正是"纯半边"的定义）。 */
+    /** 三个脏标记方法在空服务集桩下正常工作。 */
     @Test
     public void stateMachineDoesNotTouchTheServices() {
         HotbarRenderComponent component = component();

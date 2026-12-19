@@ -4,22 +4,12 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
-/**
- * {@link TextUtil.Look}（外观：颜色 / 渐变 / 泛光 / 颤抖）与其背后的
- * 纯函数（{@link TextUtil.Anim#angryRedAt}、{@link TextUtil.Anim#shadeToward}、
- * {@link TextUtil.Anim#argb}、{@link TextUtil.Anim#trembleOffset}）的离线穷举单测。
- *
- * <p>为什么值得单测：这几条全是**无报错**的行为——
- * 写错了只会"颜色不对 / 不抖 / 不泛光"，运行期看不出来，
- * 只能靠测试把口径钉死（尤其是渐变的方向与颤抖的确定性）。
- *
- * <p>全部纯函数 / 纯数据 ⇒ 不碰 Bukkit。
- */
+/** 校验 {@link TextUtil.Look} 外观预设与 {@link TextUtil.Anim} 颜色渐变、泛光、颤抖纯函数。 */
 public class TextAnimLookTest {
 
     private static final double EPS = 1e-9;
 
-    // ───────── Look 预设 ─────────
+    // ===== Look 预设 =====
 
     @Test
     public void plainLookIsAllOff() {
@@ -46,7 +36,7 @@ public class TextAnimLookTest {
         assertFalse(TextUtil.Look.HOLY.bold());
     }
 
-    // ───────── ★ 加粗（bold） ─────────
+    // ===== 加粗属性 =====
 
     @Test
     public void angryBoldPresetTremblesAndBolds() {
@@ -84,7 +74,6 @@ public class TextAnimLookTest {
 
     @Test
     public void fiveArgCompatConstructorDefaultsToNotBold() {
-        // ★ 兼容构造：旧 5 参形态（升级前写的代码）必须仍然编译且 bold=false
         TextUtil.Look legacy = new TextUtil.Look(0x223344, true, false, 0, true);
         assertEquals(0x223344, legacy.colorArgb());
         assertTrue(legacy.gradient());
@@ -92,7 +81,7 @@ public class TextAnimLookTest {
         assertFalse("旧形态默认不加粗", legacy.bold());
     }
 
-    // ───────── 工厂 / 链式 ─────────
+    // ===== 工厂与链式构建 =====
 
     @Test
     public void coloredFactorySetsColorOnly() {
@@ -153,7 +142,7 @@ public class TextAnimLookTest {
         assertTrue(look.tremble());
     }
 
-    // ───────── effectiveGlowArgb ─────────
+    // ===== 泛光色计算 =====
 
     @Test
     public void effectiveGlowFallsBackToTextColor() {
@@ -166,7 +155,7 @@ public class TextAnimLookTest {
         assertEquals(0x999999, look.effectiveGlowArgb());
     }
 
-    // ───────── argb 打包 ─────────
+    // ===== ARGB 打包 =====
 
     @Test
     public void argbPacksChannels() {
@@ -180,7 +169,7 @@ public class TextAnimLookTest {
         assertEquals(TextUtil.Anim.argb(255, 255, 255, 255), TextUtil.Anim.argb(511, 511, 511, 511));
     }
 
-    // ───────── 渐变红（愤怒） ─────────
+    // ===== 愤怒渐变红 =====
 
     @Test
     public void angryRedIsAlwaysOpaqueAndRedDominant() {
@@ -214,7 +203,7 @@ public class TextAnimLookTest {
         assertEquals(TextUtil.Anim.angryRedAt(9, 10), TextUtil.Anim.angryRedAt(99, 10));
     }
 
-    // ───────── shadeToward（通用渐变） ─────────
+    // ===== 通用渐变 =====
 
     @Test
     public void shadeTowardZeroDarkenKeepsColor() {
@@ -245,7 +234,7 @@ public class TextAnimLookTest {
         assertEquals(TextUtil.Anim.argb(255, 0x80, 0x40, 0x20), c);
     }
 
-    // ───────── 颤抖 ─────────
+    // ===== 颤抖偏移 =====
 
     @Test
     public void trembleZeroAmplitudeIsStill() {
@@ -267,7 +256,6 @@ public class TextAnimLookTest {
 
     @Test
     public void trembleDiffersAcrossAxes() {
-        // 同一帧的三个轴不该同值（否则字只会沿对角线直线晃）
         double x = TextUtil.Anim.trembleOffset(4, 0, 7L, 0.1d);
         double y = TextUtil.Anim.trembleOffset(4, 1, 7L, 0.1d);
         double z = TextUtil.Anim.trembleOffset(4, 2, 7L, 0.1d);
@@ -282,7 +270,6 @@ public class TextAnimLookTest {
 
     @Test
     public void trembleChangesOverFrames() {
-        // 至少要动起来：连续若干帧里不该所有值都一样
         double first = TextUtil.Anim.trembleOffset(0, 0, 99L, 0.04d);
         boolean moved = false;
         for (int f = 1; f < 30; f++) {
@@ -293,8 +280,6 @@ public class TextAnimLookTest {
         }
         assertTrue("颤抖必须逐帧变化", moved);
     }
-
-    // ───────── 小工具 ─────────
 
     private static int redOf(int argb) {
         return (argb >> 16) & 0xFF;

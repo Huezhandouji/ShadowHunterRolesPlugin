@@ -9,12 +9,7 @@ import org.bukkit.entity.Player;
 
 import java.util.List;
 
-/**
- * 苍鹭语音：**执着的追梦者 / 古典乐爱好者 / 梦碎者**。
- *
- * <p>中年人，声音低、慢，句子像在自言自语；谈音乐时短暂发亮，随即沉下去。
- * 他妄想改变一切，最后只能用沉默收尾。
- */
+/** 苍鹭的悬浮文本台词库。 */
 public class HeronFloatingTextComponent extends FloatingTextComponent {
 
     public static final String ID = "heron_floating_text";
@@ -162,7 +157,6 @@ public class HeronFloatingTextComponent extends FloatingTextComponent {
         return MOMENT_DOMAIN.equals(moment) ? 1.45f : 1.02f;
     }
 
-    /** 描述符。 */
     public static final class Specification extends FloatingTextComponent.Specification<HeronFloatingTextComponent> {
 
         public Specification() {

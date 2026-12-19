@@ -18,66 +18,28 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.List;
 
-/**
- * ★ **名下血量 + SAN/TE 显示**（2026-10-31 需求）：
- * 在**其他玩家视角的名字下方**显示两段数值 —— 当前血量，以及本阵营的特殊值显示
- * （猎影人 = {@code SAN} 紫色、影都 = {@code TE} 亮黄色）。
- *
- * <h2>表现形态（为什么用 TextDisplay 而不是记分板）</h2>
- * 原版记分板 {@code BELOW_NAME} 槽位**全局只能挂一个目标且只能显示整数**，没法同时给出
- * "血量 + SAN/TE" 两段文字、更没法按阵营染色；因此本组件在每个角色玩家头顶生成一个
- * **非持久 TextDisplay**（无碰撞、不挡视线、随玩家移动），文字单行：
- * <pre>
- *   ❤ 24/40  SAN 72/100        ← 猎影人（SAN 紫）
- *   ❤ 24/40  TE 72/100         ← 影都（TE 亮黄）
- * </pre>
- * 文字位于"玩家身高 + {@value #NAME_GAP} 格"处 ⇒ 正好落在原版名字下方、头顶上方。
- *
- * <h2>它自己管生命周期</h2>
- * <ul>
- *   <li>角色实例 {@code start()} 后随 {@code update()} 生成；<b>死亡 / 观战 / 隐身 / 掉线 / 切维度</b>
- *       时自动撤回，恢复后自动重建；</li>
- *   <li>组件 {@code stop()}（清角色 / 插件禁用）时删除实体 —— 非持久实体也不会在重启后残留；</li>
- *   <li>每刻跟随玩家位置；组织文本只在数值变化时重发（省数据包）。</li>
- * </ul>
- *
- * <p><b>边界申报</b>：位于 {@code roleComponent/builtin/}（平时禁改区），本次是用户明确要求的显示需求；
- * 只新增一个内建显示组件 + 注册一行，不改任何组件契约。无角色玩家不显示（本组件只随角色实例存在）。
- */
+/** 头顶名下血量与 SAN/TE 显示组件，使用非持久 {@link TextDisplay} 随玩家移动并在数值变化时更新文本。 */
 public class NameplateVitalsDisplayComponent extends PassiveSkill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "nameplateVitalsDisplay";
 
-    /** 文字中心在头顶之上多少格（格）：最终高度 = 玩家当前身高 + 本值（0.5 格，避开原版名字）。 */
     public static final double NAME_GAP = 0.5d;
 
-    /** 展示实体可见范围倍率（1.0 = 默认 64 格）。 */
     public static final float VIEW_RANGE = 1.0f;
 
-    /**
-     * 展示实体的**记分板标签**（运维 / 自动化测试的精确定位键）：
-     * 世界里同时会有很多 {@code text_display}（角色语音的悬浮字也是它），
-     * 用 {@code @e[type=minecraft:text_display,tag=shrp_nameplate]} 才能稳定选中本组件的实体。
-     */
     public static final String SCOREBOARD_TAG = "shrp_nameplate";
 
-    /** 血量文字颜色（红）。 */
     public static final TextColor HEALTH_COLOR = TextColor.color(0xFF5555);
 
-    /** 猎影人 SAN 颜色：**紫色**（2026-10-31 用户口径）。 */
     public static final TextColor HUNTER_ATTRIBUTE_COLOR = TextColor.color(0xBB55FF);
 
-    /** 影都 TE 颜色：**亮黄色**（2026-10-31 用户口径）。 */
     public static final TextColor SHADOW_ATTRIBUTE_COLOR = NamedTextColor.YELLOW;
 
     private SanTEComponent sante;
     private Faction faction;
 
-    /** 当前展示实体（无/已撤回 ⇒ {@code null}）。 */
     private TextDisplay display;
 
-    /** 文本缓存（只在数值变化时重发文本包）。 */
     private int lastHealth = Integer.MIN_VALUE;
     private int lastMaxHealth = Integer.MIN_VALUE;
     private int lastSante = Integer.MIN_VALUE;
@@ -87,7 +49,6 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
         super(id, services, specification);
     }
 
-    /** 被动描述符（不占热键栏）。 */
     public static final class Specification extends PassiveSkill.Specification<NameplateVitalsDisplayComponent> {
 
         public Specification() {
@@ -107,7 +68,7 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
         }
     }
 
-    // ───────── 生命周期 ─────────
+    // ===== 生命周期 =====
 
     @Override
     public void start() {
@@ -138,7 +99,6 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
             return;
         }
 
-        //换维度 / 实体失效 ⇒ 重建（跨世界传送不如就地重建稳）
         if (display != null && (!display.isValid() || !display.getWorld().equals(player.getWorld()))) {
             despawn();
         }
@@ -149,10 +109,8 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
             }
         }
 
-        //跟随：每刻贴到"身高 + NAME_GAP"处（TextDisplay 的 Billboard.CENTER 会始终面向观察者）
         display.teleport(displayLocation(player));
 
-        //文本：数值变化才重发
         int health = displayHealth(player);
         int maxHealth = displayMaxHealth(player);
         int santeCurrent = sante == null ? 0 : sante.current();
@@ -168,27 +126,19 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
         }
     }
 
-    // ───────── 纯函数（离线可穷举单测）─────────
+    // ===== 格式化工具 =====
 
-    /** 属性名：猎影人 = {@code SAN}，影都（及未知）= {@code TE}。 */
+    /** 返回阵营对应的特殊属性标签，猎影人为 SAN，影都为 TE。 */
     public static String attributeLabel(Faction faction) {
         return faction == Faction.HUNTER ? "SAN" : "TE";
     }
 
-    /** 属性颜色：猎影人 = 紫，影都 = 亮黄。 */
+    /** 返回阵营对应的特殊属性文字颜色。 */
     public static TextColor attributeColor(Faction faction) {
         return faction == Faction.HUNTER ? HUNTER_ATTRIBUTE_COLOR : SHADOW_ATTRIBUTE_COLOR;
     }
 
-    /**
-     * 名下文字（纯函数）：{@code ❤ 血量/上限  SAN cur/max} 或 {@code ❤ 血量/上限  TE cur/max}。
-     *
-     * @param faction      阵营（决定 SAN/TE 与颜色；{@code null} 按 TE/亮黄处理）
-     * @param health       当前血量（显示时向上取整，且夹在 0..上限）
-     * @param maxHealth    血量上限（非法 ≤0 ⇒ 按 20 显示）
-     * @param santeCurrent 特殊值当前值
-     * @param santeMax     特殊值上限（≤0 ⇒ 不显示该段）
-     */
+    /** 拼装名下显示的血量与 SAN/TE 单行文本。 */
     public static Component nameplateText(Faction faction, double health, int maxHealth,
                                           int santeCurrent, int santeMax) {
         int hpMax = maxHealth <= 0 ? (int) VitalsComponent.BASE_MAX_HEALTH : maxHealth;
@@ -206,24 +156,22 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
         return out;
     }
 
-    /** 展示高度：玩家当前身高 + {@value #NAME_GAP}（下蹲时身高变矮，文字跟着下移）。 */
+    /** 计算展示实体相对脚底的 Y 坐标。 */
     public static double displayY(double entityHeight) {
         return entityHeight + NAME_GAP;
     }
 
-    /** 血量取整（向上，避免 0.5 血显示成 0）。 */
     static int displayHealth(Player player) {
         return (int) Math.ceil(player.getHealth());
     }
 
-    /** 血量上限（属性缺失 ⇒ 20）。 */
     static int displayMaxHealth(Player player) {
         AttributeInstance attribute = player.getAttribute(Attribute.MAX_HEALTH);
         double max = attribute == null ? VitalsComponent.BASE_MAX_HEALTH : attribute.getValue();
         return (int) Math.round(max);
     }
 
-    // ───────── 实体管理 ─────────
+    // ===== 实体管理 =====
 
     private void spawn(Player player) {
         try {
@@ -254,7 +202,6 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
             try {
                 display.remove();
             } catch (Throwable ignored) {
-                //实体已不在（区块卸载 / 服务器关停途中）⇒ 无需处理
             }
             display = null;
         }
@@ -264,7 +211,7 @@ public class NameplateVitalsDisplayComponent extends PassiveSkill {
         return player.getLocation().add(0d, displayY(player.getHeight()), 0d);
     }
 
-    /** 何时展示：活着、非观战、非隐身。 */
+    /** 返回玩家当前是否应显示名下数值。 */
     private static boolean shouldShow(Player player) {
         if (player.isDead() || player.getGameMode() == GameMode.SPECTATOR) {
             return false;

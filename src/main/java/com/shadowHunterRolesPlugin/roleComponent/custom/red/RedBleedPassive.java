@@ -15,55 +15,27 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 「红」的流血账本 + 「饮血」+「何足挂齿」（2026-10-21 重做版）。
- *
- * <h2>流血</h2>
- * <ul>
- *   <li>层数上限 15（进化 1 档后 20）；</li>
- *   <li>每秒**消耗 1 层**（4 档后 2 层），每层造成 <b>1 点直接伤害</b>
- *       （{@code physicalDamage} ⇒ 会打断疾跑、会改变 FOV —— 需求逐字）；</li>
- *   <li>技能可以 {@link #requestResolve(UUID, int)} 立刻结算指定层数（不超过当前层数）。</li>
- * </ul>
- *
- * <h2>饮血</h2>
- * 自身 15 格内每有一名"挂有流血"的敌人，每秒回复 <b>1 生命 + 1 SanTE</b>
- * （4 档后结算两遍）。
- *
- * <h2>何足挂齿</h2>
- * 每 **3 次命中**（一次技能/普攻无论打中几个只记 1 次）⇒ 回复 <b>16 SanTE + 4 生命</b>、
- * 所有技能 CD **-1 秒**；2 档后额外 +4 SanTE / +2 生命，并结算所有流血敌人 4 层。
- *
- * <p><b>为什么 CD 减缩用"登记回调"而不是 {@code requires} 三个技能</b>：技能要 {@code requires}
- * 本组件才能加流血；若本组件再 {@code requires} 技能，就成环 ⇒ 整个角色静默消失。
- * 技能在 {@code start()} 里把"我怎么减 CD"登记进来，本组件只负责在触发时调它们。
+ * 「红」的流血被动组件，管理流血层数账本（基础上限 15、每秒结算 1 层直接伤害）、15 格内「饮血」回复与每 3 次命中触发的「何足挂齿」。
+ * <p>各技能在 {@code start()} 中注册减冷却回调，避免与技能形成双向依赖环。
  */
 public class RedBleedPassive extends PassiveSkill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "red_bleed_passive";
 
-    /** 基础流血层数上限。 */
     public static final int BASE_MAX_BLEED = 15;
 
-    /** 每秒基础结算层数。 */
     public static final int BASE_SETTLE_PER_SECOND = 1;
 
-    /** 流血结算间隔（刻）。 */
     public static final int SETTLE_INTERVAL_TICKS = 20;
 
-    /** 饮血半径（格）。 */
     public static final double DRINK_RADIUS = 15d;
 
-    /** 何足挂齿：每几次命中触发一次。 */
     public static final int HIT_STREAK = 3;
 
-    /** 何足挂齿：回复的 SanTE。 */
     public static final int FRUGAL_SANTE = 16;
 
-    /** 何足挂齿：回复的生命。 */
     public static final double FRUGAL_HEAL = 4d;
 
-    /** 何足挂齿：减少的技能冷却（刻）。 */
     public static final int FRUGAL_CD_REFUND = 20;
 
     private VitalsComponent vitals;
@@ -81,7 +53,6 @@ public class RedBleedPassive extends PassiveSkill {
         super(id, services, specification);
     }
 
-    /** 描述符。 */
     public static final class Specification extends PassiveSkill.Specification<RedBleedPassive> {
 
         public Specification() {
@@ -116,9 +87,8 @@ public class RedBleedPassive extends PassiveSkill {
         hitCount = 0;
     }
 
-    // ───────── 公开写入口 ─────────
+    // ===== 读写与回调入口 =====
 
-    /** 加流血（按进化后的上限 clamp）。 */
     public void applyStacks(UUID victimId, int amount) {
         if (victimId == null || amount <= 0) {
             return;
@@ -127,19 +97,16 @@ public class RedBleedPassive extends PassiveSkill {
         bleed.put(victimId, Math.clamp(current + amount, 0, cap()));
     }
 
-    /** 当前层数。 */
     public int stacksOf(UUID victimId) {
         return victimId == null ? 0 : bleed.getOrDefault(victimId, 0);
     }
 
-    /** 立刻结算（不超过当前层数；由技能调用）。 */
     public void requestResolve(UUID victimId, int stacks) {
         if (victimId != null && stacks > 0) {
             resolveRequests.put(victimId, stacks);
         }
     }
 
-    /** 结算**所有**流血敌人若干层（进化 2 档 / 大招用）。 */
     public void settleAll(Player caster, int stacks) {
         if (caster == null || stacks <= 0) {
             return;
@@ -152,7 +119,6 @@ public class RedBleedPassive extends PassiveSkill {
         }
     }
 
-    /** 半径内挂有流血的敌人数（饮血 / 诊断共用）。 */
     public int bleedingNear(Player caster, double radius) {
         if (caster == null) {
             return 0;
@@ -167,7 +133,6 @@ public class RedBleedPassive extends PassiveSkill {
         return count;
     }
 
-    /** 技能登记"减 CD"回调（{@code start()} 登记、{@code stop()} 撤销）。 */
     public void registerCooldownReducer(Runnable reducer) {
         if (reducer != null) {
             cooldownReducers.add(reducer);
@@ -178,10 +143,7 @@ public class RedBleedPassive extends PassiveSkill {
         cooldownReducers.remove(reducer);
     }
 
-    /**
-     * **一次命中**（普攻或技能，无论打中几个敌人只调一次）。
-     * 每 {@value #HIT_STREAK} 次触发「何足挂齿」。
-     */
+    /** 记录一次普攻或技能命中（单次动作无论命中几人只计 1 次），每满 3 次触发「何足挂齿」。 */
     public void onPlayerHit(Player caster) {
         if (caster == null) {
             return;
@@ -205,7 +167,7 @@ public class RedBleedPassive extends PassiveSkill {
         RedFx.heal(caster);
     }
 
-    // ───────── 每秒 ─────────
+    // ===== 每秒推进 =====
 
     @Override
     public void update() {
@@ -237,7 +199,6 @@ public class RedBleedPassive extends PassiveSkill {
         }
     }
 
-    /** 饮血：15 格内每个流血敌人回 1 生命 + 1 SanTE（4 档结算两遍）。 */
     private void drink(Player caster) {
         int times = 1 + (evolution == null ? 0 : evolution.extraDrinkTimes());
         for (int i = 0; i < times; i++) {
@@ -250,7 +211,7 @@ public class RedBleedPassive extends PassiveSkill {
         }
     }
 
-    // ───────── 内部 ─────────
+    // ===== 内部结算 =====
 
     private void drainRequests(Player caster) {
         if (resolveRequests.isEmpty()) {
@@ -266,7 +227,6 @@ public class RedBleedPassive extends PassiveSkill {
         }
     }
 
-    /** 结算 {@code amount} 层：每层 1 点直接伤害。 */
     private void settle(Player victim, Player caster, int amount) {
         UUID id = victim.getUniqueId();
         int current = bleed.getOrDefault(id, 0);
@@ -280,7 +240,6 @@ public class RedBleedPassive extends PassiveSkill {
         } else {
             bleed.put(id, left);
         }
-        // 直接伤害：会打断疾跑、改变 FOV（需求逐字）；不额外制造击退
         vitals.physicalDamage(victim, caster, settled, 0d);
         RedFx.bleedTick(victim);
     }
@@ -301,7 +260,6 @@ public class RedBleedPassive extends PassiveSkill {
         return evolution == null ? BASE_MAX_BLEED : evolution.bleedCap();
     }
 
-    /** 死亡用血量判断：死亡界面里 {@code isDead()} 仍可能是 false。 */
     public static boolean canReceiveBleed(Player victim) {
         return victim != null && victim.isOnline() && !victim.isDead() && victim.getHealth() > 0d;
     }

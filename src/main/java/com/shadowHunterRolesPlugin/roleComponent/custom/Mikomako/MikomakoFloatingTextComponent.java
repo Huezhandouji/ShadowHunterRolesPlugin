@@ -10,57 +10,34 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 「梅妻鹤子」语音库。
- *
- * <h2>角色语气</h2>
- * 半疯癫、半清醒；女性、年纪不大、开朗大方、小队副队长。
- * ⇒ 台词走"笑着说出很疯的话"：句尾常带语气词（呀 / 嘛 / 哦），疯起来短句连缀，
- * 清醒时忽然正经一句"我还在"，再立刻歪回去。**不写惨叫、不写自怜**（她怕的是安静，不是疼）。
- *
- * <p>配色：红 + 金；0 档爆发用颤抖 + 加粗（视觉上真的在抖）。
- */
+/** 梅妻鹤子的悬浮文本台词库，红金配色并在爆发时附带颤抖与加粗效果。 */
 public class MikomakoFloatingTextComponent extends FloatingTextComponent {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "mikomako_floating_text";
 
-    // ───────── 时刻 ─────────
-
-    /** 普攻命中。 */
     public static final String MOMENT_HIT = "mikomako_hit";
 
-    /** 开始蓄力。 */
     public static final String MOMENT_CHARGE = "mikomako_charge";
 
-    /** 丢出武器。 */
     public static final String MOMENT_THROW = "mikomako_throw";
 
-    /** 拾回武器。 */
     public static final String MOMENT_PICKUP = "mikomako_pickup";
 
-    /** 满充能。 */
     public static final String MOMENT_FULL_CHARGE = "mikomako_full_charge";
 
-    /** 一技能·漫不经心。 */
     public static final String MOMENT_SKILL_UNCONCERN = "mikomako_skill_unconcern";
 
-    /** 二技能·血腥连斩。 */
     public static final String MOMENT_SKILL_BLOODY = "mikomako_skill_bloody";
 
-    /** 三技能·圆弧斩。 */
     public static final String MOMENT_SKILL_CIRCLE = "mikomako_skill_circle";
 
-    /** 0 档爆发。 */
     public static final String MOMENT_BURST = "mikomako_burst";
 
-    /** 被控制。 */
     public static final String MOMENT_CONTROLLED = "mikomako_controlled";
 
-    /** 死亡。 */
     public static final String MOMENT_DEATH = "mikomako_death";
 
-    // ───────── 台词 ─────────
+    // ===== 台词表 =====
 
     private static final String[] IDLE_LINES = {
             "嘿嘿……今天的风，是甜的。",
@@ -174,7 +151,7 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
         super(id, services, specification);
     }
 
-    // ───────── 词库 ─────────
+    // ===== 词库 =====
 
     @Override
     protected TextUtil.Lexicon lexicon() {
@@ -198,12 +175,9 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
         );
     }
 
-    /** 外部调用面：按时刻随机喊一句（无候选则静默）。 */
     public boolean sayMoment(Player who, String moment) {
         return say(who, moment, null);
     }
-
-    // ───────── 节奏 ─────────
 
     @Override
     protected int idleIntervalTicks() {
@@ -225,8 +199,6 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
         return 0.25d;
     }
 
-    // ───────── 外观 ─────────
-
     @Override
     protected TextUtil.Style styleFor(String moment) {
         return switch (moment == null ? "" : moment) {
@@ -243,11 +215,9 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
     protected TextUtil.Look lookFor(String moment) {
         String key = moment == null ? "" : moment;
         if (MOMENT_BURST.equals(key)) {
-            // 爆裂：金 + 颤抖 + 加粗
             return new TextUtil.Look(0xFFFFD34D, false, true, 0xFFFF2A2A, true, true);
         }
         if (MOMENT_SKILL_BLOODY.equals(key) || MOMENT_SKILL_CIRCLE.equals(key) || MOMENT_THROW.equals(key)) {
-            // 技能：红 + 金泛光 + 加粗
             return new TextUtil.Look(0xFFFFE2E2, false, true, 0xFFFFC83C, false, true);
         }
         if (MOMENT_CHARGE.equals(key) || MOMENT_FULL_CHARGE.equals(key)) {
@@ -269,8 +239,6 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
         };
     }
 
-    // ───────── 探针读口（同包离线单测用） ─────────
-
     static List<String> allLines() {
         List<String> out = new ArrayList<>();
         for (String[] group : List.of(IDLE_LINES, SPAWN_LINES, HIT_LINES, CHARGE_LINES, THROW_LINES,
@@ -281,7 +249,6 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
         return List.copyOf(out);
     }
 
-    /** 死亡台词在受伤钩子里补喊（角色被清前最后一句）。 */
     @Override
     public void onDamaged(Player source, double amount) {
         super.onDamaged(source, amount);
@@ -291,7 +258,6 @@ public class MikomakoFloatingTextComponent extends FloatingTextComponent {
         }
     }
 
-    /** 描述符（泛型自类型）。 */
     public static final class Specification
             extends FloatingTextComponent.Specification<MikomakoFloatingTextComponent> {
 

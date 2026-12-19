@@ -8,21 +8,14 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 锁住配置解析与回落的纯半边 = {@code ConfigKey.resolve(Object)} 的安全口径：
- * 永不抛异常；缺失 / 类型不符 / 不可解析 ⇒ 默认值；数值越界 ⇒ 夹取。
- * <p>能单测的原因：`resolve` 只吃一个 `Object`（读盘原始值）、只吐一个不可变 `Resolution`，
- * 不读文件、不碰 `Plugin`/`YamlConfiguration`，因此离线可跑。运行侧只剩"改盘上文件 ≤5 s 生效"。
- * <p>本测试**不读盘**（不新增 `src/test/resources`）。
- */
+/** 校验 {@code ConfigKey.resolve(Object)} 的安全解析、默认值回落与数值夹取边界。 */
 public class ConfigKeyResolutionTest {
 
-    /** 与真实配置键同形：`command-permission-level` = 整数 3、范围 0..4。 */
     private static ConfigKey<Integer> levelKey() {
         return ConfigKey.integer("command-permission-level", 3, 0, 4, "命令权限等级");
     }
 
-    /** 正常值：原值透传（既不回落也不夹取）。 */
+    /** 正常值原样透传，不回落也不夹取。 */
     @Test
     public void valueInsideRangePassesThrough() {
         ConfigKey.Resolution<Integer> r = levelKey().resolve(2);
@@ -32,7 +25,7 @@ public class ConfigKeyResolutionTest {
         assertSame("raw 必须是读盘原值本身", Integer.valueOf(2), r.getRaw());
     }
 
-    /** 越界夹取（上界 / 下界各一次），且不被标成回落（两者是不同语义）。 */
+    /** 越界数值夹取到边界且不标记为回落。 */
     @Test
     public void outOfRangeIsClampedNotFallenBack() {
         ConfigKey.Resolution<Integer> high = levelKey().resolve(9);
@@ -45,13 +38,12 @@ public class ConfigKeyResolutionTest {
         assertFalse(low.isDefaultValueUsed());
     }
 
-    /** 类型不符 / 缺失 / 不可解析 ⇒ 默认值（永不抛）。 */
+    /** 类型不符、缺失或不可解析时回落默认值且不抛异常。 */
     @Test
     public void badOrMissingValuesFallBackToDefault() {
         for (Object raw : new Object[]{null, "3", "abc", Boolean.TRUE, java.util.List.of(1), 3.5d}) {
             ConfigKey.Resolution<Integer> r = levelKey().resolve(raw);
             if (raw instanceof Number) {
-                // 只有 Number 才算整数（3.5d 会被 Number 分支接住 ⇒ 夹取到 4）
                 continue;
             }
             assertEquals("raw=" + raw + " 必须回落默认值", Integer.valueOf(3), r.getValue());
@@ -62,7 +54,7 @@ public class ConfigKeyResolutionTest {
                 Integer.valueOf(3), levelKey().resolve("3").getValue());
     }
 
-    /** 非整数 Number（double）走 Number 分支 ⇒ 截断后夹取（如实记录这条口径）。 */
+    /** 浮点数走 {@code Number} 分支截断后夹取。 */
     @Test
     public void nonIntegralNumberIsTruncatedThenClamped() {
         ConfigKey.Resolution<Integer> r = levelKey().resolve(3.5d);
@@ -71,7 +63,7 @@ public class ConfigKeyResolutionTest {
                 !r.isClamped());
     }
 
-    /** 文本键：String 透传；其它类型（含缺失）回落默认值。 */
+    /** 文本键透传字符串，其余类型回落默认值。 */
     @Test
     public void textKeyPassesStringsAndFallsBackOtherwise() {
         ConfigKey<String> key = ConfigKey.text("mode", "auto", "模式");
@@ -83,7 +75,7 @@ public class ConfigKeyResolutionTest {
         assertTrue(key.resolve(null).isDefaultValueUsed());
     }
 
-    /** 布尔键：Boolean 透传（含 false！不得把 false 当"缺失"处理）；其它回落默认值。 */
+    /** 布尔键透传 {@code false} 在内的布尔值，其余类型回落默认值。 */
     @Test
     public void booleanKeyPassesBooleansAndFallsBackOtherwise() {
         ConfigKey<Boolean> key = ConfigKey.bool("feature", true, "开关");
@@ -95,7 +87,7 @@ public class ConfigKeyResolutionTest {
         assertTrue(key.resolve(null).isDefaultValueUsed());
     }
 
-    /** 声明期校验（fail-fast）：路径空 / 默认值越界 / min>max 都必须在建键时就抛。 */
+    /** 路径为空、默认值越界或下界大于上界时在构造期抛出异常。 */
     @Test
     public void declarationTimeValidationIsFailFast() {
         assertThrows(IllegalArgumentException.class, () -> ConfigKey.integer("", 1, 0, 4, "d"));

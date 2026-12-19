@@ -11,17 +11,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * **战斗状态组件的纯逻辑闸门**（2026-10-31 需求：修改进入战斗 / 脱离战斗的框架）。
- *
- * <p>离线单测不碰 Bukkit 玩家：本组件把全部时间判定放在自己的 {@code tickCounter} 上，
- * 因此"6 秒脱战 / 3 秒回血间隔 / 阵营恢复表"都可以直接穷举边界。
- * 需要游戏内才成立的部分（每刻邻敌检测、真实恢复落地、伤害事件归属）由
- * {@code registry/CombatStateWiringTest}（装配接线）与游戏内实测覆盖。
- */
+/** 校验 {@code CombatStateComponent} 的 6 秒脱战边界、3 秒回血间隔与阵营脱战恢复表。 */
 public class CombatStateComponentTest {
 
-    /** 空服务集：构造期只被存下来，本测试从不读它。 */
     private static ComponentServicesPort inertServices() {
         return new ComponentServicesPort(null, null, null);
     }
@@ -31,7 +23,7 @@ public class CombatStateComponentTest {
                 new CombatStateComponent.Specification());
     }
 
-    /** 六条规则里可穷举的四个数值边界。 */
+    /** 校验脱战超时、回血间隔与恢复周期常量边界。 */
     @Test
     public void constantsMatchTheRules() {
         assertEquals("规则 1：敌人判定半径 = 4 格", 4.0d, CombatStateComponent.ENEMY_RANGE, 0.0d);
@@ -40,7 +32,7 @@ public class CombatStateComponentTest {
         assertEquals("脱战恢复 1 秒一跳 = 20 刻", 20, CombatStateComponent.REGEN_PERIOD_TICKS);
     }
 
-    /** 规则 6：最后一次刷新后 < 120 刻仍在战斗，恰好 120 刻即脱战。 */
+    /** 战斗刷新后满 120 刻恰好脱离战斗。 */
     @Test
     public void combatMemoryWindowIsSixSeconds() {
         assertTrue(CombatStateComponent.combatFromIdleTicks(0));
@@ -51,7 +43,7 @@ public class CombatStateComponentTest {
         assertFalse(CombatStateComponent.combatFromIdleTicks(10_000));
     }
 
-    /** 脱战恢复表：猎影人 4/4/5，影都 5/4/0，未知阵营不恢复。 */
+    /** 校验猎影人、影都与未知阵营的脱战回血、回能与特殊值恢复配置。 */
     @Test
     public void outOfCombatRegenMatchesFactions() {
         CombatStateComponent.Regen hunter = CombatStateComponent.regenFor(Faction.HUNTER);
@@ -70,7 +62,7 @@ public class CombatStateComponentTest {
         assertFalse("null 按未知阵营处理", CombatStateComponent.regenFor(null).any());
     }
 
-    /** 实例面：初始不在战斗；刷新后进入战斗；回血间隔期可开启。 */
+    /** 实例初始不在战斗，刷新后进入战斗并按间隔推进恢复。 */
     @Test
     public void instanceStateTransitionsWithoutServer() {
         CombatStateComponent component = fresh();
@@ -85,11 +77,10 @@ public class CombatStateComponentTest {
         component.beginHealingInterval();
         assertTrue("方块伤害后进入回血间隔期", component.healingIntervalActive());
 
-        //无阵营组件 ⇒ UNKNOWN ⇒ 恢复表全 0（不产生任何恢复）
         assertEquals(Faction.UNKNOWN, component.factionValue());
     }
 
-    /** 跨实例静态口在"没有该玩家实例"时必须静默 no-op（不抛、不返回 true）。 */
+    /** 无对应玩家实例时跨实例静态入口安全空操作。 */
     @Test
     public void staticAccessorsAreNullSafeForUnknownPlayers() {
         UUID absent = UUID.randomUUID();

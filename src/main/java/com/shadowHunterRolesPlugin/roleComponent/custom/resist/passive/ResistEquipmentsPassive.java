@@ -13,26 +13,11 @@ import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.List;
 
-/**
- * 「抗争」的衣物：四件护甲（每件**保护 I**、不可破坏）。
- *
- * <p>槽位与材质逐条对齐需求：
- * <ul>
- *   <li>头盔 = 下界合金头盔 · {@code ▓磐山▓}</li>
- *   <li>胸甲 = 铁胸甲 · {@code ▓亡我▓}</li>
- *   <li>护腿 = 下界合金护腿 · {@code ▓重林▓}</li>
- *   <li>靴子 = 铁靴子 · {@code ▓阔地▓}</li>
- * </ul>
- *
- * <p>与 {@code MikomakoEquipmentsPassive} 同规：{@code start()} 直接写入四槽，
- * {@code stop()} 清空四槽（已知代价：玩家原本穿在这四槽的其它装备会被一并删除）。
- */
+/** 「抗争」被动装备，发放四件带保护 I 且不可破坏的专属护甲，停用时清空四个护甲槽。 */
 public class ResistEquipmentsPassive extends PassiveSkill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "resist_equipments_passive";
 
-    /** 四件衣物的名字（需求逐字）。 */
     public static final String HELMET_NAME = "▓磐山▓";
     public static final String CHESTPLATE_NAME = "▓亡我▓";
     public static final String LEGGINGS_NAME = "▓重林▓";
@@ -42,7 +27,6 @@ public class ResistEquipmentsPassive extends PassiveSkill {
         super(id, services, specification);
     }
 
-    /** 被动描述符（无栏位）。 */
     public static final class Specification extends PassiveSkill.Specification<ResistEquipmentsPassive> {
 
         public Specification() {
@@ -79,7 +63,6 @@ public class ResistEquipmentsPassive extends PassiveSkill {
         if (player == null) {
             return;
         }
-        //与 start 严格对称
         player.getInventory().setHelmet(null);
         player.getInventory().setChestplate(null);
         player.getInventory().setLeggings(null);

@@ -19,19 +19,9 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
 
-/**
- * 「红」的四件套：**血纱帘 / 红衣角 / 净环裙 / 白高跟**。
- *
- * <ul>
- *   <li>每件保护 V；</li>
- *   <li>耐久上限 **40**，每秒自动回复 **1** 点；</li>
- *   <li>损坏后 **5 秒**补发一件，补发时耐久为 **10**；</li>
- *   <li>PDC 标记，换角色只回收自己的装备（不吞玩家自己的护甲）。</li>
- * </ul>
- */
+/** 「红」被动装备「血纱帘 / 红衣角 / 净环裙 / 白高跟」，四件均附保护 V、耐久上限 40 且每秒回复 1 点，损坏 5 秒后以 10 耐久补发，停用时按 PDC 标记只回收自身装备。 */
 public class RedEquipmentsPassive extends PassiveSkill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "red_equipments_passive";
 
     public static final int MAX_DURABILITY = 40;
@@ -49,7 +39,6 @@ public class RedEquipmentsPassive extends PassiveSkill {
         super(id, services, specification);
     }
 
-    /** 描述符。 */
     public static final class Specification extends PassiveSkill.Specification<RedEquipmentsPassive> {
 
         public Specification() {
@@ -116,7 +105,6 @@ public class RedEquipmentsPassive extends PassiveSkill {
             return;
         }
         if (current != null && !current.getType().isAir()) {
-            // 玩家自己的装备：不覆盖、不计数
             missingSeconds[slot] = 0;
             return;
         }

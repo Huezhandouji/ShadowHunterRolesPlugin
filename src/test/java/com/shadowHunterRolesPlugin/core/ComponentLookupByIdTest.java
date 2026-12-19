@@ -18,30 +18,9 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-/**
- * 按 id 的查询语义入库覆盖。
- *
- * <p>覆盖 {@link ComponentLookupPort} 的四个读口在同一容器上的**成对对称性**：
- * <ul>
- *   <li>按类型：{@code get(Type)} = 添加顺序**第一个**可赋值者 · {@code getAll(Type)} = **全部**（添加顺序）；</li>
- *   <li>按 id：{@code getById(id)} = 添加顺序**第一个**同 id 者 · {@code getAllById(id)} = **全部**同 id 者。</li>
- * </ul>
- * 不变量（逐条断言）：{@code getAllById(id).get(0) == getById(id)} ·
- * {@code getAll(type).get(0) == get(type)} · 无人符合 ⇒ **空列表**（不是 null）· 返回**不可变**列表 ·
- * {@code id == null} ⇒ 空列表（不抛）。
- *
- * <p>能离线跑的原因：容器（{@code ComponentRegistry} + {@code ComponentLookupImpl}）按设计
- * **不碰 Bukkit**，因此用全 null 的 {@link ComponentServicesPort} 桩即可驱动。本件**不需要起服**，
- * 也不需要 mocking 框架。
- *
- * <p>本件不覆盖（如实申报）：状态面按实例的三条反例 —— 它们需要 {@code RoleInstance}
- * （进而需要 {@code Player}），只能走运行级读数。
- */
+/** 校验 {@link ComponentLookupPort} 按类型与按 id 查询的对称性、添加顺序与不可变返回约定。 */
 public class ComponentLookupByIdTest {
 
-    // ───────────── 组件族（Father -> C1 / C2，接口 Tag） ─────────────
-
-    /** 纯接口（**不**继承 {@code RoleComponent}）—— 用来验证"接口查询命中实现类实例"。 */
     public interface Tag {
     }
 
@@ -62,8 +41,6 @@ public class ComponentLookupByIdTest {
             super(id, services);
         }
     }
-
-    // ───────────── 描述符（providedType 由泛型实参推导） ─────────────
 
     static class Spec<T extends RoleComponent> extends RoleComponent.Specification<T> {
         private final BiFunction<String, ComponentServicesPort, T> factory;
@@ -87,7 +64,6 @@ public class ComponentLookupByIdTest {
         C2Spec() { super("T77C2", C2::new); }
     }
 
-    /** 全 null 的服务集桩：容器读口不需要服务集里的任何成员（组件也不会调用它们）。 */
     private static final ComponentServicesPort STUB =
             new ComponentServicesPort(null, null, null);
 
@@ -103,7 +79,7 @@ public class ComponentLookupByIdTest {
         return out;
     }
 
-    // ───────────── 按 id 的一对：getById = 第一个 · getAllById = 全部（添加顺序） ─────────────
+    // ===== 按 id 查询 =====
 
     @Test
     public void getByIdReturnsFirstAndGetAllByIdReturnsAllInAddOrder() {
@@ -176,7 +152,6 @@ public class ComponentLookupByIdTest {
             hits.add(one);
             fail("getAllById 必须返回**不可变**列表（写入应抛 UnsupportedOperationException）");
         } catch (UnsupportedOperationException expected) {
-            // 期望路径
         }
         assertEquals("不可变失败后列表内容不变", 1, hits.size());
     }
@@ -197,8 +172,6 @@ public class ComponentLookupByIdTest {
         assertSame("getById 与 getAllById[0] 同目标（插位后亦然）", inserted, port.getById("dup"));
     }
 
-    // ───────────── 与按类型的一对做对称性对拍 ─────────────
-
     @Test
     public void byTypePairIsSymmetric() {
         ComponentRegistry registry = new ComponentRegistry();
@@ -218,7 +191,6 @@ public class ComponentLookupByIdTest {
         assertNull("无人符合 ⇒ get 为 null（按类型侧，同一个族）", port.get(Single.class));
     }
 
-    /** 只用来验证"无人符合"的另一个族（避免与 C1/C2 的继承关系混淆）。 */
     public static final class Single extends RoleComponent {
         Single(String id, ComponentServicesPort services) {
             super(id, services);
@@ -240,7 +212,6 @@ public class ComponentLookupByIdTest {
             all.add(c1);
             fail("getAll 必须返回不可变列表");
         } catch (UnsupportedOperationException expected) {
-            // 期望路径
         }
     }
 }

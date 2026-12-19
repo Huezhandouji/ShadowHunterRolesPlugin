@@ -9,20 +9,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 角色模板的纯容器：只负责保存与查询，注册由 {@link RoleLoader} 在 {@code onEnable} 显式执行。
- *
- * <p><b>两条不变量</b>：
- * <ul>
- *   <li>没有 {@code static { }} 初始化块，装配失败不会变成 {@code ExceptionInInitializerError}
- *       （那会把整个类初始化拖垮）；</li>
- *   <li>没有静态 Map，容器状态是实例字段，由主类持有并注入。</li>
- * </ul>
+ * 角色模板容器，保存已装配并通过依赖校验的角色定义。
  */
 public class RoleRegistry {
 
     private final Map<String, Role> roles = new LinkedHashMap<>();
 
-    /** 注册一个角色模板；同一 id 重复注册会覆盖（去重发生在 Role.Builder 层）。 */
+    /** 注册角色模板，同 id 重复注册会覆盖。 */
     public void register(Role role) {
         if (role == null) {
             throw new IllegalArgumentException("role cannot be null");
@@ -53,7 +46,5 @@ public class RoleRegistry {
     public boolean isEmpty() {
         return roles.isEmpty();
     }
-
-    // 本类只有实例成员：没有静态 Map、没有 static {}、也没有任何静态状态。
 
 }

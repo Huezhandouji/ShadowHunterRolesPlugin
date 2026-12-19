@@ -16,18 +16,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * **全员语音覆盖闸门**（2026-10-31 需求：给所有角色加入对应的语音表现内容）。
- *
- * <p>语音内容本身由各角色自己的 {@code XxxFloatingTextComponent}（手写词库）或
- * {@code ScriptedVoiceComponent}（{@link com.shadowHunterRolesPlugin.roleComponent.custom.voice.VoiceScripts}
- * 提供的剧本化台词表）承载；本测试只回答一个问题：
- * <b>注册表里的每一个世界观角色，是否都恰好挂了一个语音组件、且挂的是期望的那一个？</b>
- *
- * <p>为什么必须单独钉：语音组件是"纯叶子"（只依赖内建、不被任何技能要求），
- * 漏注册**不会**让任何角色装配失败 —— 只会安静地少一层表现。只有本测试会变红。
- * 示例角色 {@code selfUpdateExample} 不参与（它不是世界观角色，是组件演示）。
- */
+/** 校验注册表中每个世界观角色都恰好装配了预期的语音组件。 */
 public class RoleVoiceCoverageTest {
 
     @BeforeClass
@@ -39,7 +28,6 @@ public class RoleVoiceCoverageTest {
         return new RoleLoader(Logger.getLogger("RoleVoiceCoverageTest"));
     }
 
-    /** 所有可能的语音组件 id（9 个手写族 + 1 个剧本化通用族）。 */
     private static final Set<String> ALL_VOICE_IDS = Set.of(
             "mikomako_floating_text",
             "red_floating_text",
@@ -53,7 +41,6 @@ public class RoleVoiceCoverageTest {
             "role_voice_script"
     );
 
-    /** 角色 id → 期望的语音组件 id（顺序 = 注册表顺序）。 */
     private static final Map<String, String> EXPECTED = expectedVoices();
 
     private static Map<String, String> expectedVoices() {
@@ -74,7 +61,7 @@ public class RoleVoiceCoverageTest {
         return Map.copyOf(map);
     }
 
-    /** 每个世界观角色恰好一个语音组件，且就是期望的那一个。 */
+    /** 每个世界观角色恰好挂载一个预期语音组件。 */
     @Test
     public void everyWorldRoleHasExactlyItsExpectedVoiceComponent() {
         int checked = 0;
@@ -102,7 +89,7 @@ public class RoleVoiceCoverageTest {
         assertEquals("注册表里的世界观角色数变了：期望表也要同步", EXPECTED.size(), checked);
     }
 
-    /** 期望表里不能出现"僵尸条目"（角色被改名/删除后必须同步，否则覆盖是假的）。 */
+    /** 期望表中不包含已移除或改名的角色条目。 */
     @Test
     public void expectedVoiceTableHasNoStaleRole() {
         Set<String> registered = new java.util.HashSet<>();

@@ -100,17 +100,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * 显式角色装配器：装配发生在 {@code onEnable} 里、由主类显式调用，时序可见、可测试。
- *
- * <p><b>fail-fast 且按角色隔离</b>：某个角色装配失败（例如槽位冲突抛出的
- * {@link IllegalArgumentException}）则记 {@code SEVERE}、该角色不被注册，其余角色继续装配，
- * 不会升级成 {@code ExceptionInInitializerError} 拖垮整个插件。
- *
- * <p>角色定义（数值、文案、槽位、图标）逐字未改。
+ * 角色模板装配器，在插件启用时逐个构建并校验角色依赖。
+ * 单个角色装配失败只记日志并跳过，不影响其余角色注册。
  */
 public class RoleLoader {
 
-    /** 一条角色定义：id 仅用于日志定位，构建逻辑由 {@code builder} 提供（便于注入失败用例做校验）。 */
     public record Definition(String id, Supplier<Role.Builder> builder) { }
 
 
@@ -121,10 +115,6 @@ public class RoleLoader {
         this.logger = logger;
     }
 
-    /**
-     * 本插件的角色定义（自 {@code RoleRegistry} 静态块逐字迁移：组件集合、注册序、表现值都不变）。
-     * <p>示例角色 {@code selfUpdateExample} 的用途 = 给"组件可请求重绘"这条能力一个生产使用点。
-     */
     public List<Definition> defaultDefinitions() {
         return List.of(
                 new Definition("Mikomako", RoleLoader::mikomakoBuilder),
@@ -149,13 +139,7 @@ public class RoleLoader {
     }
 
     /**
-     * 逐条装配并注册。
-     * <p>在 {@code build()} 与 {@code register()} 之间插入 {@link Role#verifyDependencies()}：
-     * 依赖不齐（或缺依赖环）的模板在注册之前就抛异常，由下面的 {@code catch (Throwable)}
-     * 记一条 {@code SEVERE} 并跳过该角色，因此它根本不在注册表里
-     * （既不会被 {@code /role set} 选中，也不会走到任何 {@code awake()}）。
-     * 检查时机因此被钉死：{@code build()} 之后、任何 {@code awake()} 之前
-     * （实例化发生在 {@code RoleInstance} 构造期，而只有注册过的模板才会被实例化）。
+     * 逐条构建、校验依赖并注册到给定注册表。
      *
      * @return 成功注册的角色数
      */
@@ -169,12 +153,10 @@ public class RoleLoader {
             try {
                 Role.Builder builder = definition.builder().get();
                 Role role = builder.build();
-                //装配期依赖检查（缺必需依赖 / 依赖环则抛 ComponentDependencyException）
                 role.verifyDependencies();
                 registry.register(role);
                 registered++;
             } catch (Throwable failure) {
-                // fail-fast：只跳过这一个角色，其余角色照常装配；绝不让异常冒泡成 ExceptionInInitializerError
                 logger.log(Level.SEVERE,
                         "Role '" + id + "' failed assembly validation and was NOT registered; continuing with the remaining roles.",
                         failure);
@@ -183,64 +165,16 @@ public class RoleLoader {
         return registered;
     }
 
-    /**
-     * 把内建组件加进装配表（与技能 / 被动同一条路，它们就是普通组件）。
-     *
-     * <p><b>必须排在最前</b>：{@code EnergyComponent} 的描述符要按 id 取到渲染组件并挂
-     * 「变更即置脏」的监听，因此渲染组件必须先注册（本方法内部也把它放在第一位）。
-     *
-     * <p>顺序 = 渲染 / 能量 / SanTE / 生命 / buff / 任务 / 阵营（装配序与行为都不变）。
-     *
-     * <p>调用点 = 每个角色的 builder 开头，内建块在模板组件之前；
-     * 与「服务组件登记在模板之后」的旧序不同，但渲染 / 能量之间的相对序不变。
-     *
-     * <p><b>★ 声明阵营由装配点显式传入</b>：{@code declared} 就是同一角色
-     * {@code Role.Builder#faction(...)} 写的那个值（本方法在链式调用里先于 {@code .faction(...)} 执行
-     * ⇒ 描述符无法从 builder 反查，只能由调用方给）。阵营组件的描述符<b>每次都要 new</b>：
-     * {@code create} 经方法引用捕获描述符实例，共享一份会让两个角色拿到同一个声明阵营。
-     */
     private static Role.Builder withBuiltIns(Role.Builder builder, Faction declared) {
         return withBuiltIns(builder, declared, SanTEComponent.Configuration.DEFAULT, null);
     }
 
-    /**
-     * 内建段 + **每个角色可自定义的 SanTE 配置**（2026-10-30 框架改进）。
-     *
-     * <p><b>为什么要有这个重载</b>：TE/SAN 的上限、下限、惩罚触发阈值、是否启用默认惩罚
-     * 都属于"每个角色一份"的设计值，不能写死在框架里。角色 builder 只要把
-     * {@link SanTEComponent.Configuration} 传进来（例如
-     * {@code Configuration.DEFAULT.withMax(150).withPunishmentThreshold(-100)}），
-     * 内建段就会把配置交给 {@code SanTEComponent}；关闭惩罚时**不注册**默认惩罚组件，
-     * 角色可自行加自己的惩罚被动。
-     *
-     * <p><b>不传 = 默认配置</b>（100 / -999 / 阈值 0 / 惩罚开启）⇒ 与改动前行为逐字一致；
-     * 因此现有角色的调用点（{@link #withBuiltIns(Role.Builder, Faction)}）无需改动。
-     *
-    * <p>装配顺序：渲染 / 能量 / SanTE / 生命 / buff / 任务 / 阵营 / **战斗状态** / 默认惩罚 / BOSS 条 /
-    * **名下属性显示**。
-    * 2026-10-31 起旧的「自动回 SanTE（无敌人 10 格满 200 刻）」由 {@link CombatStateComponent}
-    * 统一接管（战斗状态 + 脱战恢复 + 回血间隔期），旧的 {@code AutoRecoverSanTEHealthPassive}
-    * 不再注册（类保留供既有单测/引用）。
-    */
     private static Role.Builder withBuiltIns(Role.Builder builder, Faction declared,
                                              SanTEComponent.Configuration santeConfig) {
         return withBuiltIns(builder, declared, santeConfig, null);
     }
 
-    /**
-     * 内建段 + 自定义 SanTE 配置 + **自定义默认惩罚的参数**（2026-10-30 框架改进）。
-     *
-     * <p>第三个参数管"边界与触发"（上限 / 下限 / 阈值 / 是否启用），第四个参数管"默认惩罚的
-     * 节奏与强度"（眩晕时长 / 跳数 / 每跳真伤百分比，见
-     * {@link DefaultSanTEZeroPunishment.Specification}）。两者都可以不传：
-     * <ul>
-     *   <li>{@code santeConfig == null} ⇒ 用 {@link SanTEComponent.Configuration#DEFAULT}；</li>
-     *   <li>{@code punishmentSpec == null} ⇒ 用默认惩罚参数（100 刻 / 3 跳 / 每跳 10% 最大生命，
-     *       与改动前逐字一致）；</li>
-     *   <li>{@code config.punishmentEnabled() == false} ⇒ 即使给了 {@code punishmentSpec} 也不注册
-     *       默认惩罚组件（角色自行实现惩罚或不惩罚）。</li>
-     * </ul>
-     */
+    /** 装配角色共用的内建组件，渲染组件须最先注册以供能量组件绑定变更监听。 */
     private static Role.Builder withBuiltIns(Role.Builder builder, Faction declared,
                                              SanTEComponent.Configuration santeConfig,
                                              DefaultSanTEZeroPunishment.Specification punishmentSpec) {
@@ -254,10 +188,7 @@ public class RoleLoader {
                 .addComponent(BuffComponent.ID, new BuffComponent.Specification())
                 .addComponent(TaskComponent.ID, new TaskComponent.Specification())
                 .addComponent(FactionComponent.ID, new FactionComponent.Specification(declared))
-                //★ 2026-10-31 战斗状态框架：4 格有敌人 / 给敌人上状态 / 受敌方攻击 ⇒ 战斗；
-                //  6 秒无刷新脱战；方块伤害走 3 秒回血间隔期；脱战按阵营每秒恢复（见组件 javadoc）
                 .addComponent(CombatStateComponent.ID, new CombatStateComponent.Specification());
-        //关闭默认惩罚 ⇒ 不注册它（角色自行实现惩罚，或干脆不惩罚）
         if (config.punishmentEnabled()) {
             DefaultSanTEZeroPunishment.Specification spec =
                     punishmentSpec != null ? punishmentSpec : new DefaultSanTEZeroPunishment.Specification();
@@ -266,24 +197,16 @@ public class RoleLoader {
         return built
                 .addComponent(BossbarRoleAttributesDisplayComponent.ID,
                         new BossbarRoleAttributesDisplayComponent.Specification())
-                //★ 2026-10-31 名下显示：其他玩家视角的名字下方 = ❤ 血量 + SAN/TE
-                //  （猎影人 SAN 紫色 / 影都 TE 亮黄色；TextDisplay 跟随玩家，死亡/隐身/掉线自动隐藏）
                 .addComponent(NameplateVitalsDisplayComponent.ID,
                         new NameplateVitalsDisplayComponent.Specification());
     }
 
     private static Role.Builder mikomakoBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
-
-        //★ 2026-10-31 需求：鹤子有自己的「须狂命」归零逻辑（0.5 秒引导 → 15 秒狂命 → 自持 5 秒惩罚），
-        //  不再沿用默认特殊值惩罚 ⇒ 关闭默认惩罚组件（它根本不会被注册）。
+        // 使用角色自带的须狂命归零机制，关闭默认惩罚
         return withBuiltIns(new Role.Builder("Mikomako"), faction,
                 SanTEComponent.Configuration.DEFAULT.withPunishmentEnabled(false))
- //「已被提供的类型」由装配方注入（core/Role 本身不认识任何组件类），
- //  否则组件声明 requires(框架级组件) 会被模板侧的依赖校验误报成"缺必需依赖"。
                 .displayName(Component.text("梅妻鹤子"))
-                //Component.text("战斗疯子\n普攻20能量以上左键造成范围伤害并消耗能量，20以下只能打一个人\n一技能加速\n二技能三段突进并造成伤害\n三技能圆弧斩，范围真伤")
                 .description(List.of(
                         Component.text("休言半纸无多重，万斛离愁尽耐担"),
                         Component.text("普攻：8 物理 + 3~6 特殊值；每秒耗 5 能量充能（上限 3 层）"),
@@ -291,8 +214,6 @@ public class RoleLoader {
                         Component.text("右键蓄力 0.8 秒丢出决爵，命中者插着跑；靠近拾回"),
                         Component.text("须狂命：SanTE 越低增益越多，归零时爆发 15 秒")
                 ))
-                //表现值（名字/描述/冷却/耗能/图标）随组件自己的 Specification 走，
- //装配点只写 setSlot；注册顺序与既有实现逐字一致（= 派发序 = 渲染序）。
                 .addComponent(MikomakoChargeComponent.ID, new MikomakoChargeComponent.Specification())
                 .addComponent(MikomakoThrowComponent.ID, new MikomakoThrowComponent.Specification())
                 .addComponent(MikomakoSanDrainComponent.ID, new MikomakoSanDrainComponent.Specification())
@@ -308,12 +229,10 @@ public class RoleLoader {
     }
 
     private static Role.Builder redBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.SHADOW;
 
         return withBuiltIns(new Role.Builder("red"), faction)
                 .displayName(Component.text("红"))
-                //Component.text("待到血腥降临，一切化为土尘\n普攻造成15流血\n一技能捅人恢复生命\n二技能致盲敌人并结算5层流血恢复te\n三技能烧自己te开启狂暴")
                 .description(List.of(
                         Component.text("待到血腥降临，一切化为土尘"),
                         Component.text("纯白之刺：前方锥形穿刺，8 物理 + 3~6 特殊值 + 5 层流血"),
@@ -322,11 +241,8 @@ public class RoleLoader {
                 ))
                 .faction(faction)
                 .addComponent(RedBleedPassive.ID, new RedBleedPassive.Specification())
-                //进化被动（无栏位、不占热键栏）：红的五档增益与升级消息都归它
-                //  紧跟在流血被动之后 —— 流血被动与两个技能都声明它为必需依赖（档位读口）
                 .addComponent(RedEvolutionPassive.ID, new RedEvolutionPassive.Specification())
                 .addComponent(RedSanctifiedBladeMainWeapon.ID, new RedSanctifiedBladeMainWeapon.Specification().setSlot(0))
-                //技能栏位按需求描述顺序：1=贯通新生 / 2=烟血震慑 / 3=血亲呼唤
                 .addComponent(RedDeeplySorrowSkill.ID, new RedDeeplySorrowSkill.Specification().setSlot(1))
                 .addComponent(RedEvilShockSkill.ID, new RedEvilShockSkill.Specification().setSlot(2))
                 .addComponent(RedSolitaryArroganceSkill.ID, new RedSolitaryArroganceSkill.Specification().setSlot(3))
@@ -335,29 +251,7 @@ public class RoleLoader {
                 .icon(Material.POPPY);
     }
 
-    /**
-     * 苍鹭（阵营 HUNTER）：忧郁创痕（主武器）+ 音澜（双持左轮）+ 旋律选取（勾爪）+ 湛蓝命运（大招），
-     * 被动「深度癔症」。
-     *
-     * <p>装配口径：
-     * <ul>
-     *   <li><b>主武器「忧郁创痕」占 0 号栏</b> —— 插件只把攻击事件投递给主武器组件，
-     *       「每次攻击叠一层创伤」因此必须有它作为落点；</li>
-     *   <li>音澜占 1 号栏（左键左枪 / 右键右枪 / 双手同按齐射、Q 双手换弹），
-     *       旋律选取占 2 号栏（右键发射勾爪、再按拉拽），
-     *       湛蓝命运占 3 号栏（右键突进 + 展开领域）；</li>
-     *   <li>「深度癔症」经 {@code addComponent} 统一入口注册（被动无栏位，不占热键栏），
-     *       它是「创伤」层数的唯一持有者；</li>
-     *   <li>基础属性不显式声明，与其余角色一致，走框架默认；</li>
-     *   <li>数值（真值在各自组件里，这里是摘要）：忧郁创痕 10 物伤 + 3~7 SanTE + 抽 5 能量、0.1 秒一击；
-     *       音澜 双枪各 6 发、单发 8 物伤 + 3~5 SanTE、换弹 32 刻 / 每把 15 能量；
-     *       旋律选取 8 物伤 + 4~6 SanTE、存量 2 个、12 秒恢复一个 / 10 能量；
-     *       湛蓝命运 8 格突进 + r25 领域 20 秒，<b>每次使用消耗 10 能量</b>，
-     *       领域内 CD 4 秒、领域结束后 25 秒冷却。</li>
-     * </ul>
-     */
     private static Role.Builder cangluBuilder(){
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
 
         return withBuiltIns(new Role.Builder("Heron"), faction)
@@ -377,15 +271,7 @@ public class RoleLoader {
                 .icon(Material.BLUE_ICE);
     }
 
-    /**
-     * 示例角色：唯一目的 = 给「组件可请求重绘」这条能力一个生产使用点
-     * （没有使用点的能力 = 未验证的能力）。
-     * <p>它不改动任何既有角色：{@code red} / {@code Mikomako} 的组件集合与注册序一字未动。
-     * <p>它的一个组件 = {@code ExampleSelfRefreshingSkill}（占槽 0），同时演示
-     * 「请求式刷新」与「{@code dependsOnLiveState()==false} 则不每 tick 重绘」两件事。
-     */
     private static Role.Builder selfUpdateExampleBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.SHADOW;
 
         return withBuiltIns(new Role.Builder("selfUpdateExample"), faction)
@@ -399,24 +285,7 @@ public class RoleLoader {
                 .icon(Material.CLOCK);
     }
 
-    /**
-     * 罪棘（阵营 SHADOW）：尖牙光环 + 律法罪罚 + 三个主动。
-     *
-     * <p>装配口径（各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「罪棘之牙」占 0 号栏</b> —— 插件只把攻击事件投递给主武器组件
-     *       （{@code listener/MainWeaponListener#onAttackPlayer}），而"玩家近战也触发律法之言"
-     *       要求有它作为落点（否则那条效果永远不触发）；</li>
-     *   <li>三个主动占 1 / 2 / 3 号栏，全部 0 耗能（只靠冷却限制强度）；</li>
-     *   <li>两个被动同样经 {@code addComponent} 统一入口注册（被动无栏位，不占热键栏）；</li>
-     *   <li>基础属性不显式声明，与 {@code red} / {@code Mikomako} 一致，走框架默认；</li>
-     *   <li>数值：尖牙 6 点伤害 / 4 点 SanTE / 7 格 / 1.5 秒（强化期 0.5 秒且打全体）；
-     *       律法之言 15 秒、每 0.5 秒 1 点 SanTE；罪棘缠 CD 7 秒；罪恶的辩护 5 秒 + <b>结束后</b> CD 10 秒；
-     *       审判孤刺 CD 40 秒。</li>
-     * </ul>
-     */
     private static Role.Builder sinThornBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.SHADOW;
 
         return withBuiltIns(new Role.Builder("sinThorn"), faction)
@@ -434,38 +303,11 @@ public class RoleLoader {
                 .addComponent(JudgmentThornSkill.ID, new JudgmentThornSkill.Specification().setSlot(3))
                 .addComponent(SinThornPassive.ID, new SinThornPassive.Specification())
                 .addComponent(LawWordPassive.ID, new LawWordPassive.Specification())
-                //★ 2026-10-31 全员语音：影都语气（巨大怪物，少有人性，却要有人性）
                 .addComponent(ScriptedVoiceComponent.ID, VoiceScripts.sinThornVoice())
                 .icon(Material.WITHER_ROSE);
     }
 
-    /**
-     * **狂躁牧师 · 马提娜(Matina)**（阵营 HUNTER）：医疗设备 + 诉说苦怒（狂暴值 {@code KUANG}）
-     * + 三个主动 + 圣装（四件专属护甲）。
-     *
-     * <p>装配口径（逐条对应需求；各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「医疗设备」占 0 号栏</b> —— 插件只把攻击事件投递给主武器组件
-     *       （{@code listener/MainWeaponListener#onAttackPlayer}）⇒ "每次命中"的回血 / 特殊值伤害 /
-     *       狂暴结算都必须落在这一把武器上；铁铲 = {@code Material.IRON_SHOVEL}，
-     *       攻速 0.1 秒（2 刻）且冷却中不出伤；</li>
-     *   <li>三个主动占 1 / 2 / 3 号栏：<b>海晶灯</b>（CD 6 秒 / 耗能 15）· <b>红石无人机</b>
-     *       （CD 20 秒，技能完全后起算 / 耗能 20）· <b>神罚</b>（CD 50 秒，技能完全后起算 / 耗能 0）；</li>
-     *   <li>被动「诉说苦怒」经 {@code addComponent} 统一入口注册（被动无栏位 ⇒ 不占热键栏），
-     *       它是<b>狂暴值的唯一持有者</b>：层数 / 每秒衰减 / 阈值加成 / 暴走死亡判定 / 层数粒子 /
-     *       actionbar HUD（狂暴值 + {@code [############]} 进度条，60 层后红色乱码快速闪动）全在它里面；</li>
-     *   <li><b>圣装「狂躁牧师的圣装」</b>经 {@code addComponent} 统一入口注册（被动无栏位 ⇒ 不占热键栏）：
-     *       发放四件专属护甲 —— 锁链头盔 / 铁胸甲 / 红色皮革裤 / 铁靴，各带保护与绑定诅咒 I，
-     *       名字统一白色、加粗、不倾斜（2026-10-31 需求）；</li>
-     *   <li>基础属性<b>不显式声明</b> ⇒ 与 {@code red} / {@code Mikomako} 一致，走框架默认
-     *       （生命上限 40、能量上限 100、SanTE 上限 100）；</li>
-     *   <li>数值：普攻 4 点物理 + 目标回血 8 + 目标 5 点特殊值；海晶灯 r8 治疗 10 点 / 敌军 3 秒
-     *       缓慢 II + 凋零 II + 虚弱 II；无人机 r8 跟随 / r5 每秒治疗 4 点或 1 秒中毒 III / 持续 15 秒；
-     *       神罚 r25、引导 3 秒 + 7 秒、共 70 点特殊值。</li>
-     * </ul>
-     */
     private static Role.Builder matinaBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
         return withBuiltIns(new Role.Builder("matina"), faction)
                 .displayName(Component.text("狂躁牧师·马提娜"))
@@ -492,24 +334,7 @@ public class RoleLoader {
                 .icon(Material.SEA_LANTERN);
     }
 
-    /**
-     * **冷识(Lethe)**（阵营 {@link Faction#SHADOW}）：`Lether`（弓）+ 遗忘 / 召圣 / 重塑三技能
-     * + 「如影随形」与五档进化 + 「腐化的圣装」。
-     *
-     * <p>装配口径：
-     * <ul>
-     *   <li><b>主武器 Lether 占 0 号栏</b> —— 每次射击给箭打「流连」标记；带标记的箭命中额外
-     *       10 特殊值 + 4 真实伤害，停下时张开 r=3 共鸣圈（默认 0.25 秒一跳、5 跳后消散）；</li>
-     *   <li>遗忘（1 栏，灵魂火把 → 回忆）、召圣（2 栏，抬升 / 召回 / 自爆共鸣箭）、
-     *       重塑（3 栏，立方体砸落 + r=15/10 爆发 + 浮空）；</li>
-     *   <li><b>三个服务组件无栏位</b>：共鸣组件（标记箭与共鸣圈的持有者）、箭袋组件
-     *       （血泪 4 / 箭矢 12 的恢复）、进化被动（五档；2 档写共鸣圈上限，需要它在共鸣组件之后）；</li>
-     *   <li>语音组件最后注册（依赖图的叶子）；</li>
-     *   <li>基础属性不显式声明 ⇒ 走框架默认（40 血 / 100 能量 / 100 SanTE）；进化的「吟唱」把上限抬到 150。</li>
-     * </ul>
-     */
     public static Role.Builder letheBuilder(){
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.SHADOW;
 
         return withBuiltIns(new Role.Builder("lethe"), faction)
@@ -522,7 +347,6 @@ public class RoleLoader {
                         Component.text("重塑：引导后立方体砸落，r=15 与每支共鸣箭处 r=10 爆发，并把受击者抛上 10 格")
                 ))
                 .faction(faction)
-                //共鸣组件最先：主武器与三技能都读它；进化被动在它之后（2 档要写它的圈上限）
                 .addComponent(LetheResonanceComponent.ID, new LetheResonanceComponent.Specification())
                 .addComponent(LetheEvolutionPassive.ID, new LetheEvolutionPassive.Specification())
                 .addComponent(LetheQuiverComponent.ID, new LetheQuiverComponent.Specification())
@@ -535,27 +359,8 @@ public class RoleLoader {
                 .addComponent(LetheFloatingTextComponent.ID, new LetheFloatingTextComponent.Specification())
                 .icon(Material.SOUL_LANTERN);
     }
-    /**
-     * **特克(Tek)**：逆命天理（三叉戟）+ 逆转天意（「真理」层数持有者）+ 三个主动。
-     *
-     * <p>装配口径（逐条对应需求；各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「逆命天理」占 0 号栏</b> —— 插件只把攻击事件投递给主武器组件
-     *       （{@code listener/MainWeaponListener#onAttackPlayer}），"每次攻击 4 物理 + 4 真实 + 叠真理"
-     *       因此必须落在这一把武器上；三叉戟 = {@code Material.TRIDENT}，
-     *       攻击间隔 0.2 秒（4 刻）且冷却中不出伤，长按右键 0.8 秒蓄力突进 6 格（突进 CD 3 秒）；</li>
-     *   <li>三个主动占 1 / 2 / 3 号栏：<b>刺霄</b>（CD 10 秒）· <b>落岳</b>（CD 12 秒）·
-     *       <b>真理之刺</b>（CD 20 秒，场上有人真理 ≥ 10 才解锁）；</li>
-     *   <li>被动「逆转天意」经 {@code addComponent} 统一入口注册（被动无栏位 ⇒ 不占热键栏），
-     *       它是<b>「真理」层数的门面</b>（真值在 {@code TekTruth} 静态账本，跨玩家实例可读），
-     *       并负责"命中减 1 秒所有技能 CD / 得 1 点能量 / 能量 ≥ 90 且残血给护盾"；</li>
-     *   <li>基础属性不显式声明 ⇒ 走框架默认（生命上限 40、能量上限 100、SanTE 上限 100）；</li>
-     *   <li>数值：普攻 4 物理 + 4 真实；突进 6 格 / 3 秒 CD；刺霄 6.5 格 / 10 点物理；
-     *       落岳 15 格高 / r5 / 15 点物理 + 1 秒眩晕；真理之刺 15 点真实 + 回自身 20 生命。</li>
-     * </ul>
-     */
+
     private static Role.Builder tekBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
         return withBuiltIns(new Role.Builder("tek"), faction)
                 .displayName(Component.text("特克"))
@@ -574,39 +379,11 @@ public class RoleLoader {
                 .addComponent(TekYueSkill.ID, new TekYueSkill.Specification().setSlot(2))
                 .addComponent(TekTruthThrustSkill.ID, new TekTruthThrustSkill.Specification().setSlot(3))
                 .addComponent(TekDestinyPassive.ID, new TekDestinyPassive.Specification())
-                //★ 2026-10-31 全员语音：猎影人语气（复杂背景下的反英雄）
                 .addComponent(ScriptedVoiceComponent.ID, VoiceScripts.tekVoice())
                 .icon(Material.NETHERITE_SCRAP);
     }
 
-    /**
-     * **猎手(Hunter)**（阵营 {@link Faction#SHADOW}）：遗愤（下界合金剑）+
-     * 猎杀（标记）+ 进化指数（五档）+ 三个主动。
-     *
-     * <p>装配口径（逐条对应需求；各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「遗愤」占 0 号栏</b> —— 插件只把攻击事件投递给主武器组件
-     *       （{@code listener/MainWeaponListener#onAttackPlayer}），"每次攻击回血 / 随机物理 +
-     *       随机 SanTE / 对被标记者额外灵魂伤害"因此必须落在这一把武器上；
-     *       下界合金剑 = {@code Material.NETHERITE_SWORD}，攻击间隔 0.3 秒（6 刻）且冷却中不出伤；</li>
-     *   <li>三个主动占 1 / 2 / 3 号栏：<b>扑击</b>（金锭，CD 3 秒）· <b>拉回</b>（垂泪藤，CD 6 秒）·
-     *       <b>遁形</b>（哭泣的黑曜石，CD 20 秒且 <b>技能完全后</b>起算）；三者<b>全部 0 耗能</b>
-     *       （需求未提耗能，只靠冷却限制强度 —— 与罪棘 / 特克同口径）；</li>
-     *   <li>三个被动经 {@code addComponent} 统一入口注册（被动无栏位 ⇒ 不占热键栏）：
-     *       <b>猎杀</b>（30 格内最近敌人的标记持有者 + 标记时给速度 III）、
-     *       <b>进化指数</b>（五档，击杀升级，封顶 5 级）与
-     *       <b>影都之壳</b>（四件下界合金护甲：黑色甲壳 / 腹部肢体 / 肌腱隔膜 / 锐利末端，
-     *       各带保护类附魔 + 绑定诅咒 I，名字亮紫、加粗、不倾斜 —— 2026-10-31 需求）；</li>
-     *   <li>基础属性<b>不显式声明</b> ⇒ 走框架默认（生命上限 40、能量上限 100、SanTE 上限 100）；</li>
-     *   <li>数值：遗愤 6~10 物理 + 4~10 SanTE + 回自己 4 生命（0.3 秒一击）；
-     *       扑击 4 格位移 → 3 格内 12 物理 + 3 秒缓慢 III + 回自己 4 生命；
-     *       拉回 0.3 秒蓄力（2 倍速弩蓄力音）→ 12 格穿刺 15 物理（最多一人，打空也画紫色投出路径）
-     *       → 0.8 秒后按每秒 10 格拽向视角前方（再次释放 20 格/秒，最多 2.5 秒）；
-     *       遁形 15 秒速度 VI + 隐身 + 抗性 V + 免疫缓慢，用技能或攻击即中断。</li>
-     * </ul>
-     */
     private static Role.Builder hunterBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.SHADOW;
         return withBuiltIns(new Role.Builder("hunter"), faction)
                 .displayName(Component.text("猎手"))
@@ -632,38 +409,11 @@ public class RoleLoader {
                 .addComponent(HunterPreyPassive.ID, new HunterPreyPassive.Specification())
                 .addComponent(HunterEvolutionPassive.ID, new HunterEvolutionPassive.Specification())
                 .addComponent(HunterEquipmentsPassive.ID, new HunterEquipmentsPassive.Specification())
-                //★ 2026-10-31 全员语音：影都语气（短促、饥饿；人性只以残片漏出）
                 .addComponent(ScriptedVoiceComponent.ID, VoiceScripts.hunterVoice())
                 .icon(Material.NETHERITE_SWORD);
     }
 
-    /**
-     * **艾尔伯特(Albert)**：构筑者铳剑 + 锁定（标记 / 零件）+ 过度响应协议（无人机编队）
-     * + 四个主动。
-     *
-     * <p>装配口径（逐条对应需求；各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「构筑者铳剑」占 0 号栏</b> —— 插件只把攻击事件投递给主武器组件
-     *       （{@code listener/MainWeaponListener#onAttackPlayer}），
-     *       "近战 9 物理 + 3~6 特殊值 / 积攒零件"必须落在这一把武器上；
-     *       右键射击也走它的 {@code onCast}（同一把武器，两种攻击形态）；</li>
-     *   <li>四个主动占 <b>1 / 2 / 3 / 4</b> 号栏：<b>高斯装配</b>（铁锭，CD 8 秒 / 耗能 10）·
-     *       <b>猎杀指令</b>（金锭，CD 12 秒 / 耗能 10）· <b>全功率推进</b>（末影珍珠，
-     *       无 CD、储存 2 次、每 8 秒耗 6 能量回一次）· <b>过载协议</b>（下界之星，
-     *       CD 30 秒<b>技能完全后</b>起算 / 耗能 70）；</li>
-     *   <li><b>两个被动经 {@code addComponent} 统一入口注册</b>（被动无栏位 ⇒ 不占热键栏）：
-     *       <b>锁定</b>（「猎杀目标」标记与「零件」层数的持有者）与
-     *       <b>过度响应协议</b>（无人机编队 + 主动防御 + 光环 + actionbar HUD）；</li>
-     *   <li>★ <b>注册序有语义</b>：锁定被动排在无人机系统之前 —— 后者在自己的 {@code start()} 里
-     *       取前者（依赖解析走装配期，但"读口第一次被读到之前它已经在表里"仍应成立）；</li>
-     *   <li>悬浮文本「独白」最后注册（它是依赖图的叶子，别的组件单方向依赖它）；</li>
-     *   <li>基础属性<b>不显式声明</b> ⇒ 走框架默认（生命上限 40、能量上限 100、SanTE 上限 100）；</li>
-     *   <li>★ <b>阵营 = {@link Faction#HUNTER}</b>（需求未指定 ⇒ 取默认假设，
-     *       要改只需动这一行）。</li>
-     * </ul>
-     */
     private static Role.Builder albertBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
         return withBuiltIns(new Role.Builder("albert"), faction)
                 .displayName(Component.text("艾尔伯特"))
@@ -677,55 +427,20 @@ public class RoleLoader {
                         Component.text("高斯装配 / 猎杀指令 / 全功率推进 / 过载协议")
                 ))
                 .faction(faction)
-                //被动先行：锁定（标记 + 零件）→ 无人机编队（读标记、部署、主动防御、HUD）
                 .addComponent(AlbertLockOnPassive.ID, new AlbertLockOnPassive.Specification())
                 .addComponent(AlbertDroneSystem.ID, new AlbertDroneSystem.Specification())
-                //主武器 + 四个主动（0 / 1 / 2 / 3 / 4 号栏）
                 .addComponent(AlbertMainWeapon.ID, new AlbertMainWeapon.Specification().setSlot(0))
                 .addComponent(AlbertAssembleSkill.ID, new AlbertAssembleSkill.Specification().setSlot(1))
                 .addComponent(AlbertHuntOrderSkill.ID, new AlbertHuntOrderSkill.Specification().setSlot(2))
                 .addComponent(AlbertThrustSkill.ID, new AlbertThrustSkill.Specification().setSlot(3))
                 .addComponent(AlbertOverloadSkill.ID, new AlbertOverloadSkill.Specification().setSlot(4))
-                //悬浮文本（叶子：只依赖 VitalsComponent）
                 .addComponent(AlbertFloatingTextComponent.ID, new AlbertFloatingTextComponent.Specification())
                 .icon(Material.IRON_SWORD);
     }
 
-    /**
-     * **林(Lin)**（阵营 HUNTER）：铁血镇压者（铁剑）+ 三重打击 / 影袭 / 透骨钉 +
-     * 开普勒装置 / 殉道 / 殉道者的遗装（四件专属护甲）。
-     *
-     * <p>装配口径（逐条对应需求；各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「铁血镇压者」占 0 号栏</b>（{@code Material.IRON_SWORD}）——
-     *       插件只把攻击事件投递给主武器组件，而"每次攻击 8 物理 + 4~10 特殊值 + 回 1 能量 +
-     *       削敌攻击力 + 紫色打击粒子 + 破碎音效"都必须落在这一把武器上；
-     *       攻速 100（原版冷却 0.2 秒）且冷却中不出伤（{@code onAttack} 开头自判）；</li>
-     *   <li>三个主动占 1 / 2 / 3 号栏：<b>三重打击</b>（CD 8 秒 / 耗能 0）· <b>影袭</b>
-     *       （CD 8 秒 / 耗能 0）· <b>透骨钉</b>（CD 25 秒 / 耗能 25）；</li>
-     *   <li>三个被动经 {@code addComponent} 统一入口注册（被动无栏位 ⇒ 不占热键栏）：
-     *       「开普勒装置」是能量 / 特殊值的循环引擎，「殉道」是特殊值归零时的替代惩罚，
-     *       「殉道者的遗装」发放四件专属护甲（黑色皮革帽 / 黑色皮革胸甲 / 下界合金护腿 / 下界合金靴，
-     *       统一绑定诅咒 I，名字灰色、加粗、不倾斜 —— 2026-10-31 需求）；</li>
-     *   <li><b>装配序有意安排</b>：三个被动排在主武器与技能之后 ——
-     *       组件之间没有回指依赖（主武器 → 三重打击是单向的），因此顺序不影响装配校验；</li>
-     *   <li>基础属性<b>不显式声明</b> ⇒ 与其余角色一致，走框架默认（生命上限 40 / 能量 100 / SanTE 100）；</li>
-     *   <li>数值：铁血镇压者 8 物理 + 4~10 特殊值 + 1 能量 + 敌攻 −2（5 秒）；
-     *       三重打击 3 层 / 每层 3 真伤 + 3 特殊值 / 窗口 5 秒；影袭 8 格突进（穿墙 ≤2 格）+
-     *       r2 圆柱 4 真伤 + 每目标回 4 血；透骨钉 10 物理 + 8 格推动（0.3 秒），
-     *       撞墙则 2 秒无法移动 / 致盲 / 沉默，未撞则 2 秒缓慢 IV + 致盲。</li>
-     * </ul>
-     *
-     * <p>★ <b>默认特殊值惩罚已在本角色关闭（2026-10-31 修复）</b>：林的惩罚是它自己的
-     * 「殉道」（{@link LinMartyrPassive}），因此装配点传
-     * {@code SanTEComponent.Configuration.DEFAULT.withPunishmentEnabled(false)} ——
-     * 内建 {@code DefaultSanTEZeroPunishment} **不会注册**，归零时只有殉道生效
-     * （旧实现靠"拉回 + 逐刻压制"对抗内建惩罚，已随框架配置能力上线删除）。
-     */
     private static Role.Builder linBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
-        //★ 2026-10-31 需求：林有自己的「殉道」惩罚，不再沿用默认特殊值惩罚 ⇒ 关闭默认惩罚组件
+        // 使用角色自带的殉道惩罚，关闭默认特殊值惩罚
         return withBuiltIns(new Role.Builder("lin"), faction,
                 SanTEComponent.Configuration.DEFAULT.withPunishmentEnabled(false))
                 .displayName(Component.text("林"))
@@ -747,56 +462,11 @@ public class RoleLoader {
                 .addComponent(LinKeplerPassive.ID, new LinKeplerPassive.Specification())
                 .addComponent(LinMartyrPassive.ID, new LinMartyrPassive.Specification())
                 .addComponent(LinEquipmentsPassive.ID, new LinEquipmentsPassive.Specification())
-                //★ 2026-10-31 全员语音：猎影人语气（以血为薪的镇压者）
                 .addComponent(ScriptedVoiceComponent.ID, VoiceScripts.linVoice())
                 .icon(Material.IRON_SWORD);
     }
 
-    /**
-     * **绯红渡鸦 · 林晨霜(Raven)**（阵营 {@link Faction#HUNTER}）：散华『改』（弩）+
-     * 升空突袭 / 死亡之眼 / 涅斯捷罗夫筋斗 + 浮空机动 / 穿戴装备。
-     *
-     * <p>装配口径（逐条对应需求；各组件 javadoc 里有更细的行为与口径申报）：
-     * <ul>
-     *   <li><b>主武器「散华『改』」占 0 号栏</b>（{@code Material.CROSSBOW}）——
-     *       插件只把攻击事件投递给主武器组件，而"近战 12 物理 + 3~6 特殊值 / 击退 2 /
-     *       右键射击 / 地面丢出换弹 / 空中丢出机动 / 浮空锁定射击"都必须落在这一把武器上；
-     *       攻速 100 且 {@code onAttack} 开头自判冷却（近战 CD 0.4 秒）；</li>
-     *   <li>三个主动占 1 / 2 / 3 号栏：<b>升空突袭</b>（CD 8 秒，地面形态<b>落地才结算</b>）·
-     *       <b>死亡之眼</b>（CD 20 秒）· <b>涅斯捷罗夫筋斗</b>（CD 40 秒），
-     *       三者<b>全部 0 耗能</b>（耗能发生在武器装填那一步）；</li>
-     *   <li><b>两个被动经 {@code addComponent} 统一入口注册</b>（被动无栏位 ⇒ 不占热键栏）：
-     *       <b>浮空机动</b>（空中状态的唯一持有者：悬停 / 瞄准模式 / 机动充能 / 落地冲击 /
-     *       <b>actionbar HUD</b>）与 <b>穿戴装备</b>（三件盔甲 + 角色常驻速度 2；★ 能量低于 50 时速度消失、回到 50 立刻恢复）；</li>
-     *   <li>★ <b>注册序有语义</b>：浮空机动排在最前 —— 主武器与三个技能都在自己的
-     *       {@code start()} 里取它，且技能一的"能否起跳"与技能三的落点预测都读它的几何读数；
-     *       "读口第一次被读到之前它已经在表里"才是结构上的事实（同 {@code albert} 的口径）；</li>
-     *   <li><b>语音组件「散华语音」最后注册</b>（被动无栏位）：它按需求给了 15 组台词
-     *       （空闲 / 命中 / 三个技能 / 三种击杀 / 浮空 / 落地冲击 / 濒死 / 解控 / 换弹 /
-     *       无人可锁 / 死亡），全部**加大字号 + 加粗 + 15 种不同浮现风格**。
-     *       ★ 注册序有语义：它读「浮空机动」的"击杀是否顺手充了机动"标记，
-     *       而那个标记由浮空机动的击杀订阅写入 ⇒ 浮空机动必须排在它前面；</li>
-     *   <li>基础属性<b>不显式声明</b> ⇒ 走框架默认（生命上限 40 / 能量 100 / SanTE 100）；</li>
-     *   <li>★ <b>阵营 = {@link Faction#HUNTER}</b>（需求未指定 ⇒ 取用户当面确认值，
-     *       要改只需动这一行）。</li>
-     * </ul>
-     *
-     * <p>★ <b>已知的口径取舍（如实申报）</b>：
-     * <ol>
-     *   <li>主武器的<b>近战冷却（0.4 秒）会挡住右键 / 左键 / Q</b> —— 施放管道统一查
-     *       {@code isCoolingDown()}，彻底解耦必须改框架（禁改区）。0.4 秒已小于射击间隔
-     *       （0.7 秒）⇒ 实际不构成可感损失；</li>
-     *   <li><b>"悬停"用关重力 + 读原始输入实现</b>（水平按按键 + 朝向自算、垂直按跳键），
-     *       而不是原版飞行 —— 详见 {@link RavenAirMobilityPassive} 的口径申报二 / 三；</li>
-     *   <li><b>落地区域标记是"落点射线"的实时预览</b>（与俯冲目标出自同一个函数
-     *       {@code RavenSomersaultSkill#resolveLandingPoint}）⇒ "标记与实际不符"这一类 BUG
-     *       被结构性消除；只要技能在主手就显示，<b>不看冷却状态</b>。
-     *       ★ 落点规则 = 头部射出 25 格射线 → 可穿越方块穿过 / 不可穿越方块需（上方 2 格净空
-     *       <b>且</b> 高度 &lt; 跃起后高度 − 3）→ 全不合格则末端垂直下坠取垂足（不得高于自己 6 格）。</li>
-     * </ol>
-     */
     private static Role.Builder ravenBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
         return withBuiltIns(new Role.Builder("raven"), faction)
                 .displayName(Component.text("绯红渡鸦·林晨霜"))
@@ -816,46 +486,17 @@ public class RoleLoader {
                         Component.text("落地冲击：空中位移结束且离地 ≥1.5 格时，落地对 r5 内敌人追加伤害、击退并获得速度 6")
                 ))
                 .faction(faction)
-                //被动先行：浮空机动（空中状态持有者）→ 装备（角色特质，依赖图叶子）
                 .addComponent(RavenAirMobilityPassive.ID, new RavenAirMobilityPassive.Specification())
                 .addComponent(RavenEquipmentsPassive.ID, new RavenEquipmentsPassive.Specification())
-                //主武器 + 三个主动（0 / 1 / 2 / 3 号栏）
                 .addComponent(RavenRevolverMainWeapon.ID, new RavenRevolverMainWeapon.Specification().setSlot(0))
                 .addComponent(RavenSkyStrikeSkill.ID, new RavenSkyStrikeSkill.Specification().setSlot(1))
                 .addComponent(RavenDeathEyeSkill.ID, new RavenDeathEyeSkill.Specification().setSlot(2))
                 .addComponent(RavenSomersaultSkill.ID, new RavenSomersaultSkill.Specification().setSlot(3))
-                //★ 语音组件**最后注册**：它的"击杀分三组"要靠读浮空机动的充能标记，
-                //  而那个标记由浮空机动的击杀订阅打上 —— 注册序 = 订阅序 ⇒ 必须先有浮空机动。
                 .addComponent(RavenFloatingTextComponent.ID, new RavenFloatingTextComponent.Specification())
                 .icon(Material.CROSSBOW);
     }
 
-    /**
-     * 「芹泽沙耶香 · 瓦尔基里」（SACPD 试验部队 / 猎影人）——正面持续作战 / 失衡爆发核心 / 能量循环。
-     *
-     * <p><b>注册顺序有语义</b>：
-     * <ol>
-     *   <li>笼手被动排最前（它是"失衡爆发"的执行器与 actionbar HUD 的唯一发布者，
-     *       且是依赖图的叶子 —— 其余组件都 requires 它）；</li>
-     *   <li>主武器 = 0 号栏（影切：拔刀 / 纳刀双形态 + 充能 + 居合）；</li>
-     *   <li>技能一 = 1 号栏（影稳态榴弹发射器）；技能二 = 2 号栏（瞬影连斩）；大招 = 3 号栏（剑刃风暴）；</li>
-     *   <li>技能二 / 大招 requires 主武器（防御判定窗口 / 风暴接管），但主武器不认识它们 ⇒ 无依赖环；</li>
-     *   <li>语音组件排最后（纯叶子）：台词由其余五个组件经 {@code saySpecial / saySkill} 显式喊话。</li>
-     * </ol>
-     */
-    /**
-     * 「抗争 · Resist」（SHADOW）——被压迫者的革命领袖。
-     *
-     * <p>依赖图（无环）：
-     * <pre>
-     *   ResistStrugglePassive（叶子：战斗时间 / 八档阈值 / HUD 唯一发布者）
-     *        ↑ requires
-     *   ResistMainWeapon / 三个主动技能
-     *   语音与衣物是纯叶子（只依赖内建）。
-     * </pre>
-     */
     private static Role.Builder resistBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.SHADOW;
         return withBuiltIns(new Role.Builder("resist"), faction)
                 .displayName(Component.text("抗争 · Resist"))
@@ -880,22 +521,17 @@ public class RoleLoader {
                         Component.text("语音：三个技能点名台词 + 空闲/命中/受控/受击/濒死/击杀/死亡的反问句")
                 ))
                 .faction(faction)
-                //被动先行：战斗时间账本 / 八档阈值 / actionbar 唯一发布者（依赖图叶子）
                 .addComponent(ResistStrugglePassive.ID, new ResistStrugglePassive.Specification())
-                //主武器 + 三个主动（0 / 1 / 2 / 3 号栏）
                 .addComponent(ResistMainWeapon.ID, new ResistMainWeapon.Specification().setSlot(0))
                 .addComponent(ResistRoarSkill.ID, new ResistRoarSkill.Specification().setSlot(1))
                 .addComponent(ResistConquestSkill.ID, new ResistConquestSkill.Specification().setSlot(2))
                 .addComponent(ResistRampageSkill.ID, new ResistRampageSkill.Specification().setSlot(3))
-                //衣物（纯内建依赖）
                 .addComponent(ResistEquipmentsPassive.ID, new ResistEquipmentsPassive.Specification())
-                //★ 语音最后注册：纯叶子，台词由其余组件显式喊
                 .addComponent(ResistFloatingTextComponent.ID, new ResistFloatingTextComponent.Specification())
                 .icon(Material.IRON_SWORD);
     }
 
     private static Role.Builder sayakaBuilder() {
-        //本角色声明阵营的唯一书写点：同一变量传给内建段（阵营组件）与 .faction(...)
         Faction faction = Faction.HUNTER;
         return withBuiltIns(new Role.Builder("sayaka"), faction)
                 .displayName(Component.text("芹泽沙耶香·瓦尔基里"))
@@ -921,14 +557,11 @@ public class RoleLoader {
                         Component.text("语音：空闲 14 句 / 命中与技能全程台词 / 击杀 9 句 / 状态台词（濒死·能量·失神·死亡）")
                 ))
                 .faction(faction)
-                //被动先行：笼手（失衡爆发执行器 / 充能持有者 / HUD 唯一发布者 —— 依赖图叶子）
                 .addComponent(SayakaGauntletPassive.ID, new SayakaGauntletPassive.Specification())
-                //主武器 + 三个主动（0 / 1 / 2 / 3 号栏）
                 .addComponent(SayakaBladeMainWeapon.ID, new SayakaBladeMainWeapon.Specification().setSlot(0))
                 .addComponent(SayakaGrenadeSkill.ID, new SayakaGrenadeSkill.Specification().setSlot(1))
                 .addComponent(SayakaFlashSlashSkill.ID, new SayakaFlashSlashSkill.Specification().setSlot(2))
                 .addComponent(SayakaBladeStormSkill.ID, new SayakaBladeStormSkill.Specification().setSlot(3))
-                //★ 语音组件最后注册：它是纯叶子（只依赖内建），台词全部由其余五个组件显式喊话
                 .addComponent(SayakaFloatingTextComponent.ID, new SayakaFloatingTextComponent.Specification())
                 .icon(Material.NETHERITE_SWORD);
     }

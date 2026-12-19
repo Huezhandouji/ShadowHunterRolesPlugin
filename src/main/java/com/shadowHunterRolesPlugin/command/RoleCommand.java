@@ -17,22 +17,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * 主指令 {@code /role}（别名 {@code r}）—— 只做路由 + 统一报错 + 补全。
- * <p>本类是 {@link SubCommand} 体系的中央分发器（风格对齐 {@code SHDFGamePlugin} 的 {@code ShdfGameCommand}）：
- * <ol>
- *     <li><b>权限门禁</b>：单一判定点 {@link CommandAccess#check} ——
- *         等级 ≥ 3 的玩家放行、控制台/RCON 放行、其余一律拒绝；执行与 Tab 补全共用同一道门；</li>
- *     <li>非玩家发送者 → 统一拒绝（既有文案逐字保留）；</li>
- *     <li>无参数 → 静默返回（不输出任何内容）；</li>
- *     <li>按第一级参数路由到注册的子指令，参数剥离后交给该子指令；</li>
- *     <li>未知子指令 → 统一报错文案（既有文案逐字保留）；</li>
- *     <li>Tab 补全：第一级补全子指令名，其余交给命中的子指令。</li>
- * </ol>
- * <p><b>门禁覆盖面（子指令路径一次覆盖）</b>：{@code help} / {@code set} / {@code clear} / {@code energy} /
- * {@code debug} / {@code debug cooldown} / {@code debug sched} / {@code operation} —— 它们都必须经本类
- * {@link #onCommand} 或 {@link #onTabComplete} 的第一行才能抵达子指令实现（见 {@link #gate} 的唯一调用形态）。
- * <p><b>既有顶层命令不迁移 Brigadier</b>：注册方式仍是 `plugin.yml` 的 {@code commands: role:} + 主类
- * {@code getCommand("role").setExecutor(...)}；本类实现 {@link CommandExecutor} 与 {@link TabCompleter}。
+ * 主指令 {@code /role} 的路由、权限门禁与补全入口。
  */
 public class RoleCommand implements CommandExecutor, TabCompleter {
 
@@ -43,7 +28,6 @@ public class RoleCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new ClearRoleCommand(roleManager));
         registerSubCommand(new EnergyCommand(roleManager));
         registerSubCommand(new DebugCommand(roleManager));
-        //组件操作面（`/role operation …`）—— 派发器直接调公开 API（不提权、不加共享入口）
         registerSubCommand(new ComponentOperationCommand(roleManager, roleAPI));
         registerSubCommand(new HelpCommand());
     }
@@ -52,10 +36,6 @@ public class RoleCommand implements CommandExecutor, TabCompleter {
         subCommands.put(subCommand.getName().toLowerCase(Locale.ROOT), subCommand);
     }
 
-    /**
-     * **单一门禁点**：执行侧与补全侧共用；返回 {@code true} = 放行。
-     * <p>拒绝时已把玩家侧文案发出（非玩家 sender 不发聊天）；调用方直接 {@code return}。
-     */
     private static boolean gate(CommandSender sender, String action){
         if(CommandAccess.check(sender, action)) return true;
         CommandAccess.sendNoPermission(sender);
@@ -64,16 +44,11 @@ public class RoleCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
-        //等级 ≥ 3 门禁 —— 在根入口第一行，其下全部子指令路径都经过此处
         if(!gate(sender, "/role")){
             return true;
         }
 
-        //服务端（控制台 / 远程控制台）也能执行 —— 不再要求 sender 是玩家。
-        //  面向玩家的子指令（set / clear / energy / operation）经目标选择器指定玩家，
-        //  因此控制台只需给出目标名或选择器即可（`@s` 对控制台无意义 ⇒ 会被按真实原因回绝）。
         if(args.length == 0){
-            //既有可见行为逐字保留：/role 空参数不输出任何内容
             return true;
         }
 
@@ -83,7 +58,6 @@ public class RoleCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        //剥离第一个参数，剩余参数交给子指令
         String[] subArgs = new String[args.length - 1];
         System.arraycopy(args, 1, subArgs, 0, subArgs.length);
         return subCommand.execute(sender, subArgs);
@@ -91,7 +65,6 @@ public class RoleCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, @NotNull String[] args) {
-        //补全侧与执行侧同一道门（不得只拦执行、补全仍泄漏子指令名）
         if(!gate(sender, "/role (tab)")){
             return List.of();
         }

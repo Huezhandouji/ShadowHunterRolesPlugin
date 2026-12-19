@@ -18,12 +18,7 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
 
-/**
- * 苍鹭四件套（2026-10-25）：残歌 / 遗志 / 呼唤 / 走梦。
- *
- * <p>残歌（青色皮革帽·弹射物保护 V）、遗志（青色皮革衣·保护 I）、
- * 呼唤（钻石腿·弹射物保护 V）、走梦（钻石靴·摔落保护 X）；不可损坏，PDC 标记只回收自己的。
- */
+/** 苍鹭被动装备组件，发放四件不可损坏的专属护甲并在停用时按 PDC 标记只回收自身装备。 */
 public class HeronEquipmentsPassive extends PassiveSkill {
 
     public static final String ID = "heron_equipments_passive";

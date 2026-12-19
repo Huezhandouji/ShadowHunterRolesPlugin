@@ -10,29 +10,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「特克」真理账本 {@link TekTruth} 的**离线**单测。
- *
- * <h2>为什么能离线跑</h2>
- * 本类是纯静态逻辑：不碰 Bukkit 注册表、不取任何组件、不读玩家对象（键 = UUID）。
- * 因此整类可脱离服务端直接断言（与 {@code CapabilityDispatchTest} 同一做法）。
- *
- * <h2>判据来源</h2>
- * 需求「真理」那几条：每次命中 +1 层；「真理之刺」在场上有角色 ≥ 10 层时解锁；
- * 施放后「去除场上所有真理层数」。
- *
- * <h2>判据边界（如实申报）</h2>
- * <ul>
- *   <li><b>不</b>覆盖：组件侧"命中 ⇒ 调 onHit"的派发（需要 Player / 事件，属运行级）；</li>
- *   <li><b>不</b>覆盖：护盾阈值触发、冷却减少（都要 Bukkit 的 tick 与组件实例）。</li>
- * </ul>
- */
+/** 校验「特克」全局真理账本 {@link TekTruth} 的叠加、过期清理、解锁阈值与全场清空行为。 */
 public class TekTruthTest {
 
     private static final UUID A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
     private static final UUID B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
-    /** 每条用例前清空账本（静态状态 ⇒ 必须显式隔离）。 */
+    /** 每条用例前清空静态账本。 */
     @Before
     public void reset() {
         TekTruth.resetForTest();
@@ -74,7 +58,6 @@ public class TekTruthTest {
     public void 归零的条目即时移除() {
         TekTruth.add(A, 4);
         assertEquals(1, TekTruth.size());
-        //一次减回去 ⇒ 0 层不留下空条目
         assertEquals(0, TekTruth.add(A, -4));
         assertEquals(0, TekTruth.layersOf(A));
         assertEquals(0, TekTruth.size());
@@ -100,7 +83,7 @@ public class TekTruthTest {
         TekTruth.add(A, 3);
         TekTruth.add(B, 4);
         assertFalse(TekTruth.isUnlocked());
-        TekTruth.add(B, 6); // B 到 10
+        TekTruth.add(B, 6); 
         assertTrue(TekTruth.isUnlocked());
     }
 
@@ -109,7 +92,6 @@ public class TekTruthTest {
         TekTruth.add(A, 6);
         assertEquals(6, TekTruth.clearOne(A));
         assertEquals(0, TekTruth.layersOf(A));
-        //再清一次：没东西可清 ⇒ 0
         assertEquals(0, TekTruth.clearOne(A));
     }
 

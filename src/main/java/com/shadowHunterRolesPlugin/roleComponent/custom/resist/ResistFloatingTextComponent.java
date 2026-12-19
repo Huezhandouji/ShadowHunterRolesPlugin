@@ -10,40 +10,26 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 「抗争」角色语音（第 7 个组件）。
- *
- * <p>语气：**被压迫者的革命领袖**——多反问、少陈述；对敌人是审判，对同伴是克制。
- * 需求点名的三个技能台词逐字收录；空闲 / 受击 / 击杀 / 死亡等状态按同一语气自拟补全。
- *
- * <p>外观：全部**加粗**、字号放大，白色 + 淡紫泛光（需求：主要颜色白与紫）。
- */
+/** 「抗争」的悬浮文本台词库，以白紫配色、加粗与放大字号呈现革命领袖语气。 */
 public class ResistFloatingTextComponent extends FloatingTextComponent {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "resist_floating_text";
 
-    // ───────── 时刻 ─────────
+    // ===== 台词时刻 =====
 
-    /** 主武器命中。 */
     public static final String MOMENT_HIT = "resist_hit";
 
-    /** 一技能·谷底的怒吼。 */
     public static final String MOMENT_SKILL_ROAR = "resist_skill_roar";
 
-    /** 二技能·命运的征服。 */
     public static final String MOMENT_SKILL_CONQUEST = "resist_skill_conquest";
 
-    /** 三技能·被欺压者的咆哮。 */
     public static final String MOMENT_SKILL_RAMPAGE = "resist_skill_rampage";
 
-    /** 被控制 / 挣脱。 */
     public static final String MOMENT_CONTROLLED = "resist_controlled";
 
-    /** 死亡。 */
     public static final String MOMENT_DEATH = "resist_death";
 
-    // ───────── 台词 ─────────
+    // ===== 词库与单测读口 =====
 
     private static final String[] IDLE_LINES = {
             "剑，唯有剑。。。。",
@@ -131,13 +117,11 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
             "走吧。。。"
     };
 
-    /** 本角色全部时刻（探针读口，单测用）。 */
     static final List<String> ALL_MOMENTS = List.of(
             MOMENT_IDLE, MOMENT_SPAWN, MOMENT_HIT,
             MOMENT_SKILL_ROAR, MOMENT_SKILL_CONQUEST, MOMENT_SKILL_RAMPAGE,
             MOMENT_CONTROLLED, MOMENT_HURT, MOMENT_LOW_HP, MOMENT_KILL, MOMENT_DEATH);
 
-    /** 全部台词（展平，单测校验字数 / 去重）。 */
     static List<String> allLines() {
         List<String> out = new ArrayList<>();
         for (String[] group : List.of(IDLE_LINES, SPAWN_LINES, HIT_LINES, ROAR_LINES, CONQUEST_LINES,
@@ -151,7 +135,7 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
         super(id, services, specification);
     }
 
-    // ───────── 词库 / 风格 ─────────
+    // ===== 节奏与外观 =====
 
     @Override
     protected TextUtil.Lexicon lexicon() {
@@ -170,15 +154,10 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
         );
     }
 
-    // ───────── 播报节奏（2026-10-19 需求：稀疏化，避免刷屏）─────────
-
-    /** 空闲周期：**5 秒**判一次（严格周期，不加抖动）。 */
     public static final int IDLE_PERIOD_TICKS = 100;
 
-    /** 空闲到点时开口的概率：**30%**。 */
     public static final double IDLE_CHANCE = 0.3d;
 
-    /** 每次受伤开口的概率：**20%**。 */
     public static final double HURT_CHANCE = 0.2d;
 
     @Override
@@ -188,7 +167,7 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
 
     @Override
     protected int idleJitterTicks() {
-        return 0;       //严格 5 秒一次判定
+        return 0;       
     }
 
     @Override
@@ -222,7 +201,6 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
         boolean skill = key.equals(MOMENT_SKILL_ROAR) || key.equals(MOMENT_SKILL_CONQUEST)
                 || key.equals(MOMENT_SKILL_RAMPAGE);
         if (skill) {
-            //白 + 淡紫泛光 + 加粗（需求主色）
             return new TextUtil.Look(0xFFF2F2FF, true, true, 0xFFB388FF, false, true);
         }
         if (key.equals(MOMENT_KILL)) {
@@ -253,22 +231,17 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
         return 80;
     }
 
-    // ───────── 显式调用面 ─────────
+    // ===== 触发入口 =====
 
-    /** 技能台词（三个主动各一组）。 */
     public boolean saySkill(Player who, String moment) {
         return say(who, moment, null);
     }
 
-    /** 状态台词（命中 / 受击 / 死亡等）。 */
     public boolean saySpecial(Player who, String moment) {
         return say(who, moment, null);
     }
 
-    /**
-     * 死亡台词：基类不区分"受伤"与"死亡"（只喊受击），这里补一句送别。
-     * 与受击同一刻，可能被台词节流拒掉一句 —— 这是已知代价（与 sayaka 同规）。
-     */
+    /** 受伤致血量归零时补播死亡台词。 */
     @Override
     public void onDamaged(Player source, double amount) {
         super.onDamaged(source, amount);
@@ -278,16 +251,12 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
         }
     }
 
-    // ───────── 探针读口（同包离线单测用） ─────────
+    // ===== 测试与描述符 =====
 
-    /** 某时刻的全部候选台词（只读；基类的 {@code lexiconNow()} 是 protected，测试不继承它）。 */
     List<String> linesOf(String moment) {
         return lexiconNow().candidates(moment);
     }
 
-    // ───────── 描述符 ─────────
-
-    /** 本组件的描述符（泛型自类型，否则别的组件 requires 会找不到）。 */
     public static final class Specification
             extends FloatingTextComponent.Specification<ResistFloatingTextComponent> {
 

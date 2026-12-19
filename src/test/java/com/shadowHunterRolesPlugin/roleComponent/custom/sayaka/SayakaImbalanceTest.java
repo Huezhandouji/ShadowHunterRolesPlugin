@@ -9,30 +9,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「影稳态失衡」全局账本的离线单测（{@link SayakaImbalance}，纯静态、不碰 Bukkit）。
- *
- * <h2>钉住的是什么</h2>
- * <ul>
- *   <li>叠层 / 上限 30 / 积满触发；</li>
- *   <li>触发时层数归零、爆发窗口 400 刻、触发者记录；</li>
- *   <li>★ <b>爆发期间不再积累</b>（需求原话）——{@code blockedDuringBurst}；</li>
- *   <li>★ 到期后可重新积累（从 0 起）；</li>
- *   <li>每秒一拍的目标拍数（{@code drainTargetFor}）——跳刻也能补上、不超结；</li>
- *   <li>清扫三条（离场 / 空条目 / 过期）——其中"空条目"= 爆发收尾后不再留存；</li>
- *   <li>★ <b>闲置消退</b>（2026-10-18）：10 秒没被叠层 ⇒ 每 0.3 秒退 1 层，新叠层重置计时，
- *       退到 0 后由 sweep 清掉。</li>
- * </ul>
- *
- * <p>★ 账本是静态的 ⇒ 每个用例用**独立 UUID**，避免互相污染；用例尾部顺手清理。
- */
+/** 校验「影稳态失衡」全局账本 {@link SayakaImbalance} 的叠层触发、爆发锁叠、清扫、死亡重置与闲置消退逻辑。 */
 public class SayakaImbalanceTest {
 
     private static UUID id() {
         return UUID.randomUUID();
     }
 
-    /** 叠层：累加、不封顶前不触发。 */
+    /** 未满上限时累加层数且不触发爆发。 */
     @Test
     public void addAccumulatesUntilFull() {
         UUID target = id();
@@ -52,7 +36,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** 积满：触发爆发、层数归零、记录爆发窗口与触发者。 */
+    /** 积满 30 层时触发爆发、层数归零并记录窗口与触发者。 */
     @Test
     public void reachingMaxTriggersBurstAndResetsLayers() {
         UUID target = id();
@@ -77,7 +61,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** 一次超量叠层也会正确封顶触发（10 + 10 + 30 的第三下；前两下不足 30 不得触发）。 */
+    /** 单次超量叠层同样封顶触发爆发。 */
     @Test
     public void overfillStillTriggersOnce() {
         UUID target = id();
@@ -93,13 +77,13 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** ★ 爆发期间叠层被忽略（不再积累）。 */
+    /** 爆发期间忽略新的叠层请求。 */
     @Test
     public void accumulationIsBlockedDuringBurst() {
         UUID target = id();
         UUID owner = id();
         try {
-            SayakaImbalance.add(target, 30, 0, owner);      //触发
+            SayakaImbalance.add(target, 30, 0, owner);      
             SayakaImbalance.AddResult blocked = SayakaImbalance.add(target, 10, 50, owner);
             assertTrue("爆发期间必须被拦下", blocked.blockedDuringBurst());
             assertFalse(blocked.triggered());
@@ -109,7 +93,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** ★ 爆发到期后从 0 重新积累，并能再次触发。 */
+    /** 爆发到期后可从 0 重新积累并再次触发。 */
     @Test
     public void accumulationResumesAfterBurstEnds() {
         UUID target = id();
@@ -127,7 +111,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** 开场已处理标记 / 已结拍数：可写可读（幂等由被动侧先标记实现）。 */
+    /** 开场标记与已结算拍数支持读写。 */
     @Test
     public void startProcessedAndDrainMarksPersist() {
         UUID target = id();
@@ -146,7 +130,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** 纯函数：{@code triggersBurst}。 */
+    /** 校验爆发触发的纯函数判定。 */
     @Test
     public void triggersBurstThreshold() {
         assertEquals(0, SayakaImbalance.triggersBurst(24, 5));
@@ -155,7 +139,7 @@ public class SayakaImbalanceTest {
         assertEquals(0, SayakaImbalance.triggersBurst(0, 0));
     }
 
-    /** 纯函数：每秒拍数（含跳刻补结、封顶 20 拍）。 */
+    /** 校验跳刻补结与封顶 20 拍的目标拍数计算。 */
     @Test
     public void drainTargetPacing() {
         assertEquals(0, SayakaImbalance.drainTargetFor(0, 0));
@@ -170,7 +154,7 @@ public class SayakaImbalanceTest {
         assertEquals("不得超结", 20, SayakaImbalance.drainTargetFor(100000, 0));
     }
 
-    /** 清扫：离场目标被清、爆发中的条目不被清、收尾后的空条目被清。 */
+    /** 清扫时移除离场与收尾空条目，保留爆发中与仍有层数的条目。 */
     @Test
     public void sweepRules() {
         UUID goneTarget = id();
@@ -178,24 +162,20 @@ public class SayakaImbalanceTest {
         UUID finishedTarget = id();
         UUID owner = id();
         try {
-            //① 离场目标
             SayakaImbalance.add(goneTarget, 10, 0, owner);
             SayakaImbalance.sweep(1, target -> target.equals(goneTarget));
             assertFalse("离场目标必须被清", SayakaImbalance.snapshot().stream()
                     .anyMatch(v -> v.target().equals(goneTarget)));
 
-            //② 爆发中的条目：既不能因"空层数"被清，也不因离场检查缺席被清
             SayakaImbalance.add(burstingTarget, 30, 0, owner);
             SayakaImbalance.sweep(1, null);
             assertTrue("爆发中的条目必须留存", SayakaImbalance.snapshot().stream()
                     .anyMatch(v -> v.target().equals(burstingTarget)));
 
-            //③ 收尾（层数 0、不在爆发中）后：被清
             SayakaImbalance.sweep(SayakaImbalance.BURST_TICKS + 1, null);
             assertFalse("收尾后的空条目必须被清", SayakaImbalance.snapshot().stream()
                     .anyMatch(v -> v.target().equals(burstingTarget)));
 
-            //④ 还有层数的条目：不得被清
             SayakaImbalance.add(finishedTarget, 5, 0, owner);
             SayakaImbalance.sweep(1, null);
             assertTrue("仍有层数的条目必须留存", SayakaImbalance.snapshot().stream()
@@ -207,20 +187,15 @@ public class SayakaImbalanceTest {
         }
     }
 
-    // ───────── 2026-10-18 需求 3：敌人死亡 ⇒ 失衡结束 + CD 刷新 ─────────
+    // ===== 死亡重置 =====
 
-    /**
-     * **死亡即结束**：{@link SayakaImbalance#endBurst} 把层数、爆发窗口、拍数计时、触发者全部清零。
-     *
-     * <p>"CD"在这条账本里就是 {@code burstUntilTick}（爆发期间不再积累的锁定）+
-     * {@code drainedCount}（每秒结算进度）。清零后同一个 UUID 再被叠层，等同全新目标。
-     */
+    /** 结束爆发时将层数、爆发窗口、拍数与触发者全部清零。 */
     @Test
     public void endBurstResetsLayersAndCooldown() {
         UUID target = id();
         UUID owner = id();
         try {
-            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);   //积满触发
+            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);   
             assertTrue("触发后处于爆发中", SayakaImbalance.isBursting(target, 1));
             assertEquals("爆发时层数归零", 0, SayakaImbalance.amountOf(target));
 
@@ -236,7 +211,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** {@code clear}（死亡 / 离线的实际调用点）也必须先把 CD 清零再移除。 */
+    /** 清除账目时同步重置爆发状态并移除条目。 */
     @Test
     public void clearAlsoEndsBurstFirst() {
         UUID target = id();
@@ -254,14 +229,9 @@ public class SayakaImbalanceTest {
         }
     }
 
-    // ───────── 2026-10-18 需求 4：闲置 10 秒后每 0.3 秒消退 1 层 ─────────
+    // ===== 闲置消退 =====
 
-    /**
-     * **消退时间线**（纯函数）：10 秒保护期 → 每 6 刻退 1 层 → 退不穿地板。
-     *
-     * <p>{@code lastStackTick = 0} 时：199 刻不退、200 刻退第 1 层、205 刻仍 1 层、
-     * 206 刻（10.3 秒）退第 2 层。
-     */
+    /** 纯函数消退时间线在 10 秒保护期后每 6 刻退 1 层且不低于下限。 */
     @Test
     public void decayTimelineIsTenSecondsThenEverySixTicks() {
         assertEquals("9.95 秒：一层都不退", 10, SayakaImbalance.decayedAmount(10, 199, 0));
@@ -277,7 +247,7 @@ public class SayakaImbalanceTest {
         assertEquals("10 秒的常量口径", 200, SayakaImbalance.DECAY_IDLE_TICKS);
     }
 
-    /** **账本级消退**：闲置到点才退；任何一次新叠层把 10 秒计时重新拉满。 */
+    /** 账本在闲置到期后消退，新叠层重置 10 秒保护计时。 */
     @Test
     public void decayStartsAfterIdleAndResetsOnNewStack() {
         UUID target = id();
@@ -288,14 +258,14 @@ public class SayakaImbalanceTest {
             assertEquals("距最后叠层 199 刻：无消退", 0, SayakaImbalance.decay(299).size());
             assertEquals(10, SayakaImbalance.amountOf(target));
 
-            List<SayakaImbalance.DecayEvent> first = SayakaImbalance.decay(300);   //idle = 200
+            List<SayakaImbalance.DecayEvent> first = SayakaImbalance.decay(300);   
             assertEquals("整 10 秒：恰好退 1 层", 1, first.size());
             assertEquals(target, first.get(0).target());
             assertEquals(10, first.get(0).before());
             assertEquals(9, first.get(0).after());
             assertEquals(9, SayakaImbalance.amountOf(target));
 
-            SayakaImbalance.add(target, 5, 301, owner);    //新叠层 ⇒ 计时重置（9 → 14）
+            SayakaImbalance.add(target, 5, 301, owner);    
             assertEquals(14, SayakaImbalance.amountOf(target));
             assertEquals("新叠层后 10 秒内不得消退", 0, SayakaImbalance.decay(500).size());
             assertEquals(14, SayakaImbalance.amountOf(target));
@@ -307,7 +277,7 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** 退到 0 后交给 {@code sweep} 的"空条目"分支清掉（不留垃圾账目）。 */
+    /** 闲置消退归零后由清扫逻辑回收空条目。 */
     @Test
     public void decayedToZeroIsSweptAway() {
         UUID target = id();
@@ -326,13 +296,13 @@ public class SayakaImbalanceTest {
         }
     }
 
-    /** 爆发中的条目不参与消退（层数此时本就为 0，且"爆发期间不再积累"）。 */
+    /** 爆发中的条目不参与闲置消退。 */
     @Test
     public void burstingEntriesDoNotDecay() {
         UUID target = id();
         UUID owner = id();
         try {
-            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);   //触发爆发
+            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);   
             assertTrue(SayakaImbalance.isBursting(target, 200));
             assertEquals("爆发中没有层可退，也不产生消退事件", 0, SayakaImbalance.decay(200).size());
             assertEquals(0, SayakaImbalance.amountOf(target));

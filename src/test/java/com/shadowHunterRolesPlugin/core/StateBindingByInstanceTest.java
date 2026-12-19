@@ -12,36 +12,16 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 锁住"状态面一律按实例"的**纯判定**，钉死在可离线跑的判据上。
- *
- * <p>当前口径（唯一活着的那条）：冷却的状态与判断整体归组件实例（`ActiveComponent`），
- * 框架侧那张表、以及"某实例有没有冷却这回事"的**框架侧判据**都已删除，因此本类改测**接受集本身**
- * （`instanceof ActiveComponent`）—— 接受集逐字不变（主动组件家族 true / 其余 false），
- * 覆盖没有丢失。
- *
- * <p>能离线跑的原因：全部断言只用 `instanceof` 与组件构造（不读注册表、不碰 Bukkit、无副作用），
- * 与 `CapabilityDispatchTest` 同一形态（空 `ComponentServicesPort` 桩）就能驱动。
- *
- * <p>判据边界：本类**不**覆盖"冷却时长/读数"的数值语义（那属于组件自身的 API）；
- * 本类覆盖的是**归属与接受集**这条口径。
- */
+/** 校验冷却能力按组件实例类型（{@code instanceof ActiveComponent}）判定，与组件 id 无关。 */
 public class StateBindingByInstanceTest {
 
-    // ───────── 能力判定 = 能力接口（接受集） ─────────
-
-    /**
-     * 同 id 两份实例：**各自独立**回答"有没有冷却这回事"。
-     * <p>冷却状态归实例 ⇒ 旧实现里"按 id 回落只能给出同一个答案"的错误面已从框架侧消失；
-     * 本用例保留其判据内核：接受集按**实例的类型**判定，与 id 无关。
-     */
+    /** 同 id 的不同实例各自按类型独立回答是否具备冷却能力。 */
     @Test
     public void sameIdTwoInstancesGetOppositeAnswers() {
         RoleComponent bearing = new MikomakoUnconcernSkill("dup_id", inertServices(),
                 new MikomakoUnconcernSkill.Specification());
         FakePlain plain = new FakePlain("dup_id");
 
-        //id 相同（前置：同 id 可有多份实例）
         assertEquals("前置：两份实例必须同 id", bearing.getId(), plain.getId());
 
         assertTrue("是主动组件的那一份 ⇒ 有冷却这回事",
@@ -50,7 +30,7 @@ public class StateBindingByInstanceTest {
                 (Object) plain instanceof ActiveComponent);
     }
 
-    /** 判定 = 组件类型（同一接受集：主动组件家族 true / 其余 false）。 */
+    /** 主动组件返回 true，非主动组件返回 false。 */
     @Test
     public void predicateIsActiveComponentOnly() {
         assertTrue("主动组件家族 ⇒ 有冷却这回事",
@@ -59,20 +39,14 @@ public class StateBindingByInstanceTest {
         assertFalse((Object) new FakePlain("b") instanceof ActiveComponent);
     }
 
-    /** {@code null}（解析不到 / 未绑定且 id 未知）⇒ false（不抛）。 */
+    /** 组件为 {@code null} 时返回 false 且不抛异常。 */
     @Test
     public void unknownTargetHasNoCooldownNamespace() {
         Object none = null;
         assertFalse("null ⇒ 没有冷却这回事（不抛）", none instanceof ActiveComponent);
     }
 
-    // ───────── 与真产品组件一致（防"接反"） ─────────
-
-    /**
-     * 真实组件的答案必须与冻结能力模型一致：技能（走 {@code ActiveComponent}）= 有冷却；
-     * 被动（{@code PassiveSkill} ⇒ 不是主动组件）= 没有冷却。
-     * <p>这条防的是"判据自身写对、但接进产品路径时接反"这类假绿。
-     */
+    /** 技能组件具备冷却能力，被动组件不具备冷却能力。 */
     @Test
     public void realComponentsMatchFrozenCapabilityModel() {
         ComponentServicesPort svc = inertServices();
@@ -83,14 +57,10 @@ public class StateBindingByInstanceTest {
         assertTrue("技能 = 主动组件 ⇒ 有冷却这回事", skill instanceof ActiveComponent);
     }
 
-    // ───────── 桩件 ─────────
-
-    /** 空服务集桩：只满足构造期读取，不驱动任何运行期行为。 */
     private static ComponentServicesPort inertServices() {
         return new ComponentServicesPort(null, null, null);
     }
 
-    /** 不是主动组件的假组件（"没有冷却这回事"）。 */
     private static final class FakePlain extends RoleComponent {
         FakePlain(String id) {
             super(id, inertServices());

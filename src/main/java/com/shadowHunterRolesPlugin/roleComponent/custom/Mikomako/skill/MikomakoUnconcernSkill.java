@@ -19,41 +19,21 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.List;
 
-/**
- * 一技能：**漫不经心**（模型：烈焰粉）。
- *
- * <h2>需求</h2>
- * <ul>
- *   <li>使用后立即**尝试充能 1 层**（SanTE ≤ 20 时无条件 2 层）；</li>
- *   <li>**速度 VIII 持续 0.5 秒**；</li>
- *   <li>CD **1 秒**，**恢复 1 点能量**（注意是"回复"不是"消耗"）；</li>
- *   <li>SanTE ≤ 10 档：所有技能附带"周围敌人缓慢 I 1 秒 + 自身 4 点伤害吸收"。</li>
- * </ul>
- *
- * <p>本技能是整套循环的"点火器"：1 秒 CD + 回能，用来把充能层数顶到 3 层，
- * 因此它**不消耗能量**、也不消耗充能。
- */
+/** 一技能「漫不经心」，立即获得充能层数、0.5 秒高速与 1 点能量回复，10 档时附带范围缓慢与自身伤害吸收。 */
 public class MikomakoUnconcernSkill extends Skill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "mikomako_skill_unconcern";
 
-    /** 速度时长（刻）—— 需求 0.5 秒。 */
     public static final int SPEED_TICKS = 10;
 
-    /** 速度等级 VIII ⇒ amplifier 7。 */
     public static final int SPEED_AMPLIFIER = 7;
 
-    /** 施放回复的能量（需求：1）。 */
     public static final int ENERGY_RESTORE = 1;
 
-    /** 10 档：控制余波半径。 */
     public static final double ECHO_RADIUS = 6d;
 
-    /** 10 档：敌人缓慢时长。 */
     public static final int ECHO_SLOW_TICKS = 20;
 
-    /** 10 档：自身伤害吸收（4 点 = amplifier 0）。 */
     public static final int ABSORB_TICKS = 100;
 
     private BuffComponent buff;    private EnergyComponent energy;
@@ -67,7 +47,6 @@ public class MikomakoUnconcernSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 描述符：CD 20 刻 / 耗能 0。 */
     public static final class Specification extends Skill.Specification<MikomakoUnconcernSkill> {
 
         public Specification() {
@@ -132,7 +111,6 @@ public class MikomakoUnconcernSkill extends Skill {
         startCooldown();
     }
 
-    /** 10 档：周围敌人缓慢 I 1 秒 + 自身 4 点伤害吸收。 */
     private void applyControlEcho(Player caster) {
         for (Player target : caster.getLocation().getNearbyPlayers(ECHO_RADIUS)) {
             if (target == null || target.equals(caster) || !faction.isHostileTo(target.getUniqueId())) {

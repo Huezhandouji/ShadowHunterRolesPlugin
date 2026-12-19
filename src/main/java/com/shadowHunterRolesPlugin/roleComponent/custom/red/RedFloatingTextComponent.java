@@ -9,12 +9,7 @@ import org.bukkit.entity.Player;
 
 import java.util.List;
 
-/**
- * 「红」的语音库：**新婚妇人** —— 刚嫁人、还没从喜悦里回过神，丈夫却已经不在了。
- * 于是她把"等你回家"说成日常，把占有说成体贴；语速慢、句子短、不用感叹号。
- *
- * <p>色彩：红白为主，大招带一点紫；受控 / 受击走颤抖。
- */
+/** 「红」的悬浮文本台词库，以红白为主色（大招带紫），语速舒缓，受击与受控时附带颤抖效果。 */
 public class RedFloatingTextComponent extends FloatingTextComponent {
 
     public static final String ID = "red_floating_text";
@@ -123,7 +118,6 @@ public class RedFloatingTextComponent extends FloatingTextComponent {
         );
     }
 
-    /** 外部调用面：随机一句（无候选则静默）。 */
     public boolean sayMoment(Player who, String moment) {
         return say(who, moment, null);
     }
@@ -188,7 +182,6 @@ public class RedFloatingTextComponent extends FloatingTextComponent {
         }
     }
 
-    /** 描述符。 */
     public static final class Specification extends FloatingTextComponent.Specification<RedFloatingTextComponent> {
 
         public Specification() {

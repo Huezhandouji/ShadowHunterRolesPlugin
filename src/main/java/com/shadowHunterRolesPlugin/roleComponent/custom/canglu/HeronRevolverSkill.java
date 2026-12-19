@@ -32,25 +32,8 @@ import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 音澜：**双持左轮**（海晶砂粒模型，2 号位）。
- *
- * <ul>
- *   <li>左右各 6 发；物品数量 = 两把中**较高**的弹药，两把都满 ⇒ 附魔光效；名字里显示 `左 x/6 右 y/6`</li>
- *   <li>左键 = **左枪**，右键 = **右枪**；两条键**同刻都按下** ⇒ 齐射（{@link #flushInput()}）</li>
- *   <li>Q = 双手换弹（模拟"丢掉整把枪换弹匣"）</li>
- *   <li>每把枪射击间隔 0.15 秒；子弹 50 格/秒，8 物理 + 3~5 特殊值 + 0.5 击退</li>
- *   <li>换弹 1.6 秒 / 每把 15 能量；打空自动换弹；换弹进度显示在 subtitle</li>
- *   <li>子弹从**左右手**分别射出，向准星微微聚拢</li>
- * </ul>
- *
- * <h2>★ 为什么物品材质必须是「右键没有使用动作」的</h2>
- * 物品材质曾用 {@code SNOWBALL}（雪球）。雪球是**可右键使用**的物品 ⇒ 客户端 {@code startUseItem()}
- * 在 {@code useItem} 成功后会自己 {@code swing(hand)}，即**额外发一个挥臂包**；
- * 服务端于是把一次右键翻译成 `RIGHT_CLICK + LEFT_CLICK` 两个触发器 ⇒ 按右键会同时开两把枪，
- * 而"只开右枪"根本无法表达。
- * <p>换成 {@link Material#PRISMARINE_CRYSTALS}（右键无使用动作）后，客户端不再补发挥臂包：
- * 左键只来 {@code LEFT_CLICK}、右键只来 {@code RIGHT_CLICK}、双手同按则两个都来 —
- * 三个需求一次到位。**不要再把材质改回雪球 / 鸡蛋 / 末影珍珠这类投掷物。**
+ * 苍鹭一技能「音澜」，双持 6 发左轮，左键开左枪、右键开右枪、同刻按下齐射，按 Q 双手换弹。
+ * <p>材质必须使用无右键交互动作的物品，避免客户端补发挥臂包导致右键误触左枪。
  */
 public class HeronRevolverSkill extends Skill {
 
@@ -66,17 +49,10 @@ public class HeronRevolverSkill extends Skill {
     public static final double BULLET_KNOCKBACK = 0.5d;
     public static final double SPEED_PER_TICK = 2.5d;
     public static final int BULLET_LIFE_TICKS = 20;
-    /**
-     * 单发命中半径（格）—— 到目标**身体竖直轴**的距离，不是到胸口那一个点的距离。
-     * <p>0.65 → 0.90：左右两枪的枪口本来就横向错开 {@link #SIDE_OFFSET}（向准星 40 格处聚拢），
-     * 敌人正好站在准星上（= 两发弹道中间）时，细半径会让两发都从两侧擦过去 ⇒ 表现为"打不到"。
-     */
     public static final double HIT_RADIUS = 0.9d;
     public static final double SIDE_OFFSET = 0.38d;
-    /** 身体轴取样高度（脚底向上）：0.2 ~ 1.8 覆盖站/蹲/跳的各种姿势。 */
     private static final double BODY_LOW = 0.2d;
     private static final double BODY_HIGH = 1.8d;
-    /** 弹道线段上的取样层数（线段 ≤ {@link #SPEED_PER_TICK} 格，8 层误差 < 0.2 格）。 */
     private static final int BODY_SAMPLES = 8;
 
     private static final int[] EMPTY = {0, 0};
@@ -102,7 +78,6 @@ public class HeronRevolverSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 描述符。 */
     public static final class Specification extends Skill.Specification<HeronRevolverSkill> {
 
         public Specification() {
@@ -117,8 +92,6 @@ public class HeronRevolverSkill extends Skill {
                     ),
                     1,
                     0,
-                    //★ 不能改用雪球/鸡蛋/末影珍珠：可右键使用的物品会让客户端补发挥臂包，
-                    //  一次右键变成 RIGHT_CLICK + LEFT_CLICK（见类 javadoc）
                     Material.PRISMARINE_CRYSTALS
             );
             requires(VitalsComponent.class).requires(EnergyComponent.class).requires(SanTEComponent.class)
@@ -163,9 +136,6 @@ public class HeronRevolverSkill extends Skill {
             return;
         }
         switch (signal.trigger()) {
-            //★ 左键 = 左枪，右键 = 右枪：两条键各记一个 pending，**同刻都按下才齐射**（见 flushInput）。
-            //  这里不再有"潜行右键 = 换弹"的分支 —— 那会让蹲着打架时右枪永远打不出去（需求：右键必须开火）；
-            //  换弹统一走 Q（DROP）。
             case LEFT_CLICK -> pendingLeft = true;
             case RIGHT_CLICK -> pendingRight = true;
             case DROP -> {
@@ -175,10 +145,7 @@ public class HeronRevolverSkill extends Skill {
         }
     }
 
-    /**
-     * 每刻统一结算按键：**左键只开左枪，右键只开右枪；同刻都按下才齐射**。
-     * 把开火推迟到 tick 末尾，避免"同一次点击派发多个触发器"被当成双发。
-     */
+    /** 在 tick 末尾统一结算左右枪按键，支持单发与同刻齐射。 */
     private void flushInput() {
         Player player = svc().self().player();
         if (player == null) {
@@ -196,10 +163,9 @@ public class HeronRevolverSkill extends Skill {
         pendingRight = false;
     }
 
-    // ───────── 开火 ─────────
+    // ===== 开火与换弹 =====
 
     private void fire(Player player, int hand) {
-        //勾爪附着期间只能使用右枪
         if (hand == 0 && hook != null && hook.isAttached()) {
             return;
         }
@@ -219,11 +185,9 @@ public class HeronRevolverSkill extends Skill {
             right = new Vector(1, 0, 0);
         }
         right.normalize();
-        //hand 0 = 左手 ⇒ 屏幕左侧（-right），hand 1 = 右手 ⇒ 右侧
         double side = hand == 0 ? -SIDE_OFFSET : SIDE_OFFSET;
         Location origin = player.getEyeLocation().add(right.clone().multiply(side))
                 .add(look.clone().multiply(0.4d));
-        // 微微向准星聚拢：目标点取视线上 40 格处
         Location aim = player.getEyeLocation().add(look.clone().multiply(40d));
         Vector dir = aim.toVector().subtract(origin.toVector()).normalize();
 
@@ -250,7 +214,7 @@ public class HeronRevolverSkill extends Skill {
         reloadLeft[hand] = RELOAD_TICKS;
     }
 
-    // ───────── 逐刻 ─────────
+    // ===== 每刻推进 =====
 
     @Override
     public void update() {
@@ -324,19 +288,7 @@ public class HeronRevolverSkill extends Skill {
         bullets.removeAll(dead);
     }
 
-    /**
-     * 本刻弹道（{@code from → to}）上第一个敌对目标。
-     *
-     * <p>两处判定都必须对：
-     * <ul>
-     *   <li><b>搜索球</b>：以**线段中点**为心、半径 = 半长 + {@link #HIT_RADIUS} + 1.2。
-     *       旧实现以 {@code from} 为心、固定 2.2 格 —— 而一帧要走 {@link #SPEED_PER_TICK} 格，
-     *       目标正好落在弹道**末端**时到 {@code from} 的距离可能 > 2.2，于是"看着穿过去了却没伤害"。
-     *       这是"概率性打不到"的主要来源。</li>
-     *   <li><b>命中体</b>：到目标**身体竖直轴**（脚上 {@value #BODY_LOW} ~ {@value #BODY_HIGH}）的最近距离，
-     *       不是到"脚上 0.9 格"那一个点的距离（蹲下、跳跃、半砖上都会偏）。</li>
-     * </ul>
-     */
+    /** 扫描本刻弹道线段上的首个敌对玩家，按到身体竖直轴的最近距离判定命中。 */
     private Player firstHostileAlong(Player shooter, Location from, Location to) {
         Vector seg = to.toVector().subtract(from.toVector());
         double len = seg.length();
@@ -352,7 +304,6 @@ public class HeronRevolverSkill extends Skill {
                 continue;
             }
             double distance = distanceToBody(from, seg, candidate);
-            //取最近的那个：命中结算给最先被打到的人，而不是遍历顺序里的第一个
             if (distance <= HIT_RADIUS && distance < bestDistance) {
                 best = candidate;
                 bestDistance = distance;
@@ -361,7 +312,6 @@ public class HeronRevolverSkill extends Skill {
         return best;
     }
 
-    /** 弹道线段到"目标身体竖直轴"的最近距离（分层取样；线段 ≤ 2.5 格 ⇒ 误差 < 0.2 格）。 */
     private static double distanceToBody(Location from, Vector seg, Player target) {
         Location feet = target.getLocation();
         double low = feet.getY() + BODY_LOW;
@@ -369,7 +319,6 @@ public class HeronRevolverSkill extends Skill {
         double best = Double.MAX_VALUE;
         for (int i = 0; i <= BODY_SAMPLES; i++) {
             Vector point = from.toVector().add(seg.clone().multiply(i / (double) BODY_SAMPLES));
-            //把该点的 y 夹到身体轴区间内 ⇒ 等价于"点到竖直线段"的距离
             double y = Math.clamp(point.getY(), low, high);
             Vector onAxis = new Vector(feet.getX(), y, feet.getZ());
             best = Math.min(best, point.distance(onAxis));
@@ -389,7 +338,7 @@ public class HeronRevolverSkill extends Skill {
         at.getWorld().spawnParticle(Particle.CRIT, at, 6, 0.1d, 0.1d, 0.1d, 0.05d);
     }
 
-    // ───────── 物品 ─────────
+    // ===== 物品外观 =====
 
     @Override
     public ItemStack buildItem() {
@@ -444,7 +393,6 @@ public class HeronRevolverSkill extends Skill {
         return 0;
     }
 
-    /** 单发子弹。 */
     private static final class Bullet {
         private Location pos;
         private final Vector dir;

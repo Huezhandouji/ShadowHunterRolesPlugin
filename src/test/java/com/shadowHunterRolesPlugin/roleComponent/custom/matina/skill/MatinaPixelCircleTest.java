@@ -12,27 +12,11 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 马提娜大招「神罚」**脚下像素画魔法阵**的离线单测（数据来自外部 pixelart 粒子画数据包）。
- *
- * <h2>为什么这些断言重要</h2>
- * 这张画的**两轴跨度并不相同**（去重落格后 x 跨 256 个 0.1 格单位、y 跨 250）——
- * 如果归一化时"每轴各自缩放到 1.0"，画会被**拉伸变歪**（实测 x/y = 1.0 / 0.977 的应然比例
- * 会被人为抹平成 1.0 / 1.0）。因此本测试把"**两轴同除以最大边**"这条口径钉死：
- * 归一化后 {@code y 跨度} 必须仍 ≈ 0.977 而不是 1.0。
- *
- * <h2>边界（如实申报）</h2>
- * 覆盖的是"资源内容 + 解析 + 归一化"这条纯链路；**不**覆盖真实的粒子落点与观感
- * （`spawnParticle` 要服务端，见 {@link MatinaRageVfx#pixelCircle} 的坐标变换说明）。
- * <p>★ 亦**不**覆盖粒子种类：`pixelCircle` 已改为统一白色末地烛（需求指定），
- * 但那是 `spawnParticle` 调用，离线测不到 ⇒ 只能靠代码复核。
- */
+/** 校验「马提娜」大招像素画魔法阵资源解析与等比归一化逻辑（两轴同除以最大边以保持原画比例）。 */
 public class MatinaPixelCircleTest {
 
-    /** 打包在 jar 里的资源（与组件同源，从测试 classpath 读）。 */
     private static final String RESOURCE = "/matina_magic_circle.txt";
 
-    /** 源数据包解析并去重落格后的点数（当前源包 = Desktop 存档 datapacks 版，1029）。 */
     private static final int EXPECTED_POINTS = 1029;
 
     private static InputStream resource() {
@@ -41,7 +25,7 @@ public class MatinaPixelCircleTest {
         return in;
     }
 
-    // ───────── ① 真实资源：内容与形状 ─────────
+    // ===== 资源解析与比例 =====
 
     @Test
     public void 资源可解析且点数与源数据包一致() throws Exception {
@@ -62,12 +46,7 @@ public class MatinaPixelCircleTest {
         }
     }
 
-    /**
-     * ★★ **核心断言：长宽比必须与源画一致**（两轴同除以最大边，而不是各自归一）。
-     * <p>当前源画的方块范围是 x 25.6 格、y 25.0 格 ⇒ 两轴同除以 25.6 后：
-     * x 跨度 = 1.0、y 跨度 = 250/256 = 0.9766。
-     * <p>若有人把它改成"每轴各自归一"，两者都会变成 1.0 ⇒ 本断言立刻变红。
-     */
+    /** 两轴同除以最大边后 X 跨度为 1.0、Y 跨度保持原始长宽比。 */
     @Test
     public void 两轴必须同比例归一化_长宽比不能被拉歪() throws Exception {
         MatinaRageVfx.PixelArt art = MatinaJudgmentSkill.parsePixelArt(resource());
@@ -85,7 +64,6 @@ public class MatinaPixelCircleTest {
         float spanX = maxX - minX;
         float spanY = maxY - minY;
 
-        //x 是"最大边"（256 个 0.1 格单位）= 1.0；y = 250/256 = 0.9766
         assertEquals("x 跨度应恰为 1.0（它是最大边）", 1.0f, spanX, 0.005f);
         assertEquals("y 跨度应是 250/256 = 0.9766（★ 不是 1.0 —— 那说明被各自归一再拉伸了）",
                 250f / 256f, spanY, 0.005f);
@@ -102,9 +80,9 @@ public class MatinaPixelCircleTest {
         }
     }
 
-    // ───────── ② 解析器：边界与容错（合成输入，不依赖真实资源）─────────
+    // ===== 解析器边界与容错 =====
 
-    /** 两轴**不同**范围时必须保持比例：4×2 的合成画 ⇒ x 跨度 1.0、y 跨度 0.5。 */
+    /** 4 乘 2 合成画等比归一化后 X 跨度 1.0、Y 跨度 0.5。 */
     @Test
     public void 合成小画_两轴比例按最大边换算() throws Exception {
         String text = String.join("\n",
@@ -123,7 +101,6 @@ public class MatinaPixelCircleTest {
             maxX = Math.max(maxX, art.localX()[i]);
             maxY = Math.max(maxY, art.localY()[i]);
         }
-        //最大边 = 30（x）⇒ x 归一化到 +0.5、y（10/30）归一化到 1/6 ≈ 0.1667
         assertEquals("x 最大边应归一到 +0.5", 0.5f, maxX, 1.0E-4f);
         assertEquals("y 应按同一个比例（10/30）缩小 ⇒ 不被拉伸",
                 10f / 30f / 2f, maxY, 1.0E-4f);

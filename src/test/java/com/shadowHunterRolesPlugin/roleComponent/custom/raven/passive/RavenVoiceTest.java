@@ -13,29 +13,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「绯红渡鸦」语音库的**离线闸门**。
- *
- * <h2>它守的四条契约</h2>
- * <ol>
- *   <li><b>每个时刻都有台词</b> —— 漏一组 = 那个场合永远不说话（而且**不报错**，只是静默）；</li>
- *   <li><b>每句都放得进单段字数上限</b>（{@link TextUtil#MAX_CHARS}）——
- *       超长的句子会被工具箱截断/拆段，玩家看到的是残句；</li>
- *   <li>★ <b>需求原话："加大字号、加粗字体、使用多种风格字体"</b> ——
- *       于是有三条硬断言：<b>全部加粗</b>、<b>全部缩放 ≥ {@value RavenFloatingTextComponent#MIN_SCALE}</b>、
- *       <b>风格去重后 ≥ 10 种</b>；</li>
- *   <li><b>击杀三组互不相同</b>（普通 / 空中 / 顺手充能）—— 否则"分三组"就白做了。</li>
- * </ol>
- *
- * <h2>做法</h2>
- * 用**同包探针子类**暴露 {@code protected} 钩子（工程既有手法，不必改生产可见性）；
- * 探针构造必须传 {@code new ComponentServicesPort(null, null, null)}（组件基类拒绝 null 服务集）。
- * ★ 本组件对其它组件的读取全部走 {@code findComponent}（服务集为空时回 {@code null}）
- * ⇒ 真的能离线构造。
- */
+/** 校验「绯红渡鸦」语音库的台词覆盖、单段字数上限、加粗放大与多风格约束及击杀分组。 */
 public class RavenVoiceTest {
 
-    /** 同包探针：把 {@code protected} 钩子转成可测的转发方法。 */
     private static final class VoiceProbe extends RavenFloatingTextComponent {
 
         private VoiceProbe() {
@@ -63,7 +43,7 @@ public class RavenVoiceTest {
 
     private static final VoiceProbe PROBE = new VoiceProbe();
 
-    // ───────── 契约一：每个时刻都有台词 ─────────
+    // ===== 时刻覆盖 =====
 
     @Test
     public void 每个时刻都有台词() {
@@ -76,7 +56,6 @@ public class RavenVoiceTest {
 
     @Test
     public void 需求里的句子都在词库里() {
-        //从需求里逐栏各抽一句，钉住"确实收进来了"
         String[] mustHave = {
                 "空域干净。各小队保持通讯。",
                 "别盯着我的腿看，它比你想的贵。",
@@ -102,7 +81,7 @@ public class RavenVoiceTest {
         }
     }
 
-    // ───────── 契约二：每句都放得进单段上限 ─────────
+    // ===== 单段字数上限 =====
 
     @Test
     public void 每句都在单段字数上限内() {
@@ -122,11 +101,10 @@ public class RavenVoiceTest {
         }
     }
 
-    // ───────── 契约三：加大字号 / 加粗 / 多种风格 ─────────
+    // ===== 加粗字号与多风格 =====
 
     @Test
     public void 全部时刻都加粗() {
-        //★ 需求原话："加粗字体"
         for (String moment : RavenFloatingTextComponent.ALL_MOMENTS) {
             TextUtil.Look look = PROBE.lookProbe(moment);
             assertTrue("时刻「" + moment + "」的外观没有加粗", look.bold());
@@ -135,7 +113,6 @@ public class RavenVoiceTest {
 
     @Test
     public void 全部时刻都加大了字号() {
-        //★ 需求原话："加大字号"
         assertTrue("最小缩放本身必须明显大于默认的 1.0",
                 RavenFloatingTextComponent.MIN_SCALE >= 1.3f);
         for (String moment : RavenFloatingTextComponent.ALL_MOMENTS) {
@@ -148,7 +125,6 @@ public class RavenVoiceTest {
 
     @Test
     public void 风格至少十种且各时刻有区别() {
-        //★ 需求原话："使用多种风格字体"
         Set<TextUtil.Style> distinct = new HashSet<>();
         for (String moment : RavenFloatingTextComponent.ALL_MOMENTS) {
             distinct.add(PROBE.styleProbe(moment));
@@ -158,7 +134,6 @@ public class RavenVoiceTest {
 
     @Test
     public void 落地冲击必须走落地砸字() {
-        //只有 GROUND_SMASH / MITA_SCROLL 会走"逐字查地面"的那条路 ⇒ 落地冲击用它才对味
         assertEquals(TextUtil.Style.GROUND_SMASH, PROBE.styleProbe(RavenFloatingTextComponent.MOMENT_LANDING));
     }
 
@@ -176,7 +151,7 @@ public class RavenVoiceTest {
         assertTrue("也要有克制的场合（不带特效）", effects.contains(false));
     }
 
-    // ───────── 契约四：击杀三组互不相同 ─────────
+    // ===== 击杀台词分组 =====
 
     @Test
     public void 击杀三组互不相同() {
@@ -193,12 +168,11 @@ public class RavenVoiceTest {
 
     @Test
     public void 充能优先于空中_充能时用充能那组() {
-        //选择顺序：先看"这次击杀有没有顺手充能"，再看"是否在空中"
         assertEquals(RavenFloatingTextComponent.killLines(true, true),
                 RavenFloatingTextComponent.killLines(true, false));
     }
 
-    // ───────── 词库规模（如实反映"需求台词一句不落"） ─────────
+    // ===== 词库规模 =====
 
     @Test
     public void 台词总量与需求栏位对得上() {

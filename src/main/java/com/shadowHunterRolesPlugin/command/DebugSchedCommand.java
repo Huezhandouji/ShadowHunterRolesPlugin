@@ -20,28 +20,7 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.List;
 
 /**
- * 子指令 {@code debug sched}：{@code /role debug sched [all]} —— 调度器实证探针。
- * <p>入口与输出（正式子指令；入口由 {@code RoleCommand} 分发）：
- * 不新增注册路径、不在 onEnable 做常驻副作用；全部探针任务在第 3 次触发时自取消 ⇒ 单次命令不留常驻任务
- * （状态全部是本方法局部变量）。op 门控由 {@link DebugCommand} 在调试树入口承担（可见行为与原内联实现相同）。
- * <p>逐条打印原始值：
- * ① {@code execute} 回调内线程名；
- * ② {@code run / runDelayed / runAtFixedRate} 的线程名 + 实际触发 tick（与声明值并排）+ {@code initialDelay=0}
- * 边界实测（{@code runAtFixedRate} vs {@code runTaskTimer}，异常原文照打）；
- * ③ 同周期 {@code Bukkit.getScheduler().runTaskTimer} 对照任务的线程名 + 实际触发 tick（声明值逐字相同）
- * + ③b {@code runTaskLater} 延时对照；
- * ③c/③d 新实现验证：对生产声明值 0/10 做 A/B —— ③c 原生 Bukkit {@code runTaskTimer(0,10)} vs
- * ③d 生产适配器 {@code BukkitSchedulerAdapter.runRepeating(0,10)}（内含 0→1 归一）；另测适配器
- * {@code run()} / {@code runLater(20)} 与 {@code Task} 句柄取消；
- * ④m 归一化矩阵：8 组声明值（5 个生产形态 (1,1)/(0,1)/(0,2)/(0,40)/(1,6) + (0,10)/(1,2)/(1,10)）
- *     分别走原生 Bukkit 与适配器，逐组打印首/次触发 tick ⇒ 判据 = 两路径首/次触发逐字相同；
- * ④p 组件链：走组件侧真入口（计时组件的强类型形态：`runRepeating(requester, 0L, 10L, …)`，请求者在首位）
- *     ⇒ 覆盖 计时组件 → Scheduler → 适配器 这条链；与 ④m 的 (0,10)=1/11 比对（无角色时打印 SKIPPED）。
- *     输出键沿用历史名（`portLeg` / `portFirstSecond`）= 既有证据的引用锚；
- * ④ {@code ScheduledTask.cancel()} 返回值 / {@code isCancelled()} / {@code getExecutionState()} / 重复 cancel；
- * ⑤ 一句话结论（由本次原始值导出，不只给结论）。
- * <p><b>关键输出行是既有证据的引用锚</b>（如 {@code [sched] ⑤ verdict | …} 里的 {@code matrixAllPairsMatch=}、
- * {@code portLegEquivalent=}、{@code CONCLUSION=}），不得改写键名或措辞。
+ * 子指令 {@code /role debug sched [all]}，对比 {@link GlobalRegionScheduler}、{@link BukkitSchedulerAdapter} 与原版调度器的触发时序和取消语义。
  */
 public class DebugSchedCommand implements SubCommand {
 
@@ -76,7 +55,6 @@ public class DebugSchedCommand implements SubCommand {
             return true;
         }
 
-        //观测位（局部）：str = 线程名/取消原始值/边界值；tick = 实际触发 tick 相对命令 tick 的差值
         final String[] str = new String[9];
         final int[] tick = new int[13];
         for(int i = 0; i < tick.length; i++) tick[i] = -1;
@@ -90,7 +68,6 @@ public class DebugSchedCommand implements SubCommand {
                 + " | commandTick=" + baseTick + " | primaryThread=" + Bukkit.isPrimaryThread()
                 + " | declared: runDelayed=20t, runAtFixedRate=1/10t, bukkit runTaskTimer=1/10t, boundary=0/10t");
 
-        //① execute(Plugin, Runnable)：无返回值/无句柄 ⇒ 只测线程与相位
         grs.execute(plugin, () -> {
             int now = Bukkit.getCurrentTick();
             sendKey(player, "[sched] ① execute | thread=" + Thread.currentThread().getName()
@@ -98,7 +75,6 @@ public class DebugSchedCommand implements SubCommand {
                     + " | primaryThread=" + Bukkit.isPrimaryThread());
         });
 
-        //② run(Plugin, Consumer<ScheduledTask>)：句柄可达性
         grs.run(plugin, task -> {
             int now = Bukkit.getCurrentTick();
             str[0] = Thread.currentThread().getName();
@@ -110,7 +86,6 @@ public class DebugSchedCommand implements SubCommand {
                     + " | isCancelled=" + task.isCancelled()));
         });
 
-        //② runDelayed(..., 20L)
         grs.runDelayed(plugin, task -> {
             int now = Bukkit.getCurrentTick();
             tick[0] = now - baseTick;
@@ -121,7 +96,6 @@ public class DebugSchedCommand implements SubCommand {
                     + " | isCancelled=" + task.isCancelled()));
         }, 20L);
 
-        //② 边界实测：runAtFixedRate 的 initialDelay 允许范围（0 = 生产调用点实际传入值；try/catch 就地取异常原文，不抛给命令层）
         try {
             ScheduledTask zeroGlobal = grs.runAtFixedRate(plugin, t -> { }, 0L, 10L);
             zeroGlobal.cancel();
@@ -141,7 +115,6 @@ public class DebugSchedCommand implements SubCommand {
         sendKey(player, "[sched] ② boundary | GlobalRegionScheduler.runAtFixedRate(0,10) -> " + str[4]
                 + " | Bukkit.getScheduler().runTaskTimer(0,10) -> " + str[5]);
 
-        //② runAtFixedRate(..., 1L, 10L)：打印 #1/#2/#3 实际触发 tick；第 3 次自取消并打印 ④ 取消语义
         grs.runAtFixedRate(plugin, task -> {
             int now = Bukkit.getCurrentTick();
             grrCount[0]++;
@@ -172,7 +145,6 @@ public class DebugSchedCommand implements SubCommand {
             }
         }, 1L, 10L);
 
-        //③ 对照：同周期 Bukkit 任务，声明值与全局侧逐字相同（delay=1 period=10；BukkitTask 句柄；第 3 次自取消）
         bukkitHolder[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             int now = Bukkit.getCurrentTick();
             bukkitCount[0]++;
@@ -194,7 +166,6 @@ public class DebugSchedCommand implements SubCommand {
             }
         }, 1L, 10L);
 
-        //③b 延时段对照：runDelayed(20) vs runTaskLater(20)（声明值相同；一次性任务，无残留）
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             int now = Bukkit.getCurrentTick();
             tick[7] = now - baseTick;
@@ -202,7 +173,6 @@ public class DebugSchedCommand implements SubCommand {
                     + " | delta=" + tick[7] + " | thread=" + Thread.currentThread().getName()));
         }, 20L);
 
-        //③c 对照（生产声明值 0/10 的原生 Bukkit 行为）：runTaskTimer(0,10) → 首次与第三次触发 tick
         final int[] rawZeroCount = {0};
         final BukkitTask[] rawZeroHolder = new BukkitTask[1];
         rawZeroHolder[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
@@ -218,8 +188,6 @@ public class DebugSchedCommand implements SubCommand {
             }
         }, 0L, 10L);
 
-        //③d 新实现验证：直接调生产适配器（BukkitSchedulerAdapter = GlobalRegionScheduler 唯一实现），
-        //    与 ③c 用同一生产声明值 0/10 做 A/B（适配器内部把 0 归一为 1）；另测 run() / runLater(20) 与 Task 句柄取消
         final BukkitSchedulerAdapter probeAdapter = new BukkitSchedulerAdapter(plugin);
         probeAdapter.run(() -> {
             int now = Bukkit.getCurrentTick();
@@ -254,9 +222,6 @@ public class DebugSchedCommand implements SubCommand {
             }
         }, 0L, 10L);
 
-        //④m 归一化矩阵：8 组声明值 —— 含全部 5 个生产形态 (1,1)/(0,1)/(0,2)/(0,40)/(1,6)
-        //    与网格 (0,10)/(1,2)/(1,10)。每组用同一声明值分别走原生 Bukkit 与生产适配器，
-        //    打印各自第 1/第 2 次触发 tick ⇒ 判据 = 两路径首/次触发逐字相同（第 2 次还须 > 第 1 次）
         final long[][] mPairs = {{0,1},{0,2},{0,10},{0,40},{1,1},{1,2},{1,6},{1,10}};
         final int[][] mTicks = new int[8][4];
         final int[] mCount = new int[16];
@@ -305,10 +270,6 @@ public class DebugSchedCommand implements SubCommand {
             sendKey(player, "[sched] ④m verdict | " + str[7]);
         }, 50L);
 
-        //④p 组件链实测（双入口归一：计时组件 → Scheduler → 适配器 → GlobalRegionScheduler）：
-        //    走组件侧真入口（计时组件的强类型形态：请求者在首位）⇒
-        //    与 ④m 的 (0,10) 期望值 1/11 比对。仅当玩家已有角色时可测（服务集构造期注入）；
-        //    无角色 ⇒ 明确打印 SKIPPED（不伪造）。输出键沿用历史名（portLeg / portFirstSecond）= 引用锚
         final int[] portTicks = {-1, -1};
         final int[] portCount = {0};
         final ScheduledHandle[] portHolder = new ScheduledHandle[1];
@@ -334,8 +295,6 @@ public class DebugSchedCommand implements SubCommand {
         }
         else{
             final ComponentServicesPort portSvc = portServices;
-            //请求者 = 这一对服务集所属的那个组件实例（与 servicesOf 同一条 id 解析口径）；
-            //计时组件 = 框架级服务组件（装配期已登记进实例容器 ⇒ 按 id 取通用面，本类不点名具体组件类）
             RoleComponent portRequester = portSvc.components().getById(str[8]);
             RoleComponent portTimer = portInstance != null
                     ? portInstance.componentRegistry().getById(TaskComponent.ID)
@@ -364,7 +323,6 @@ public class DebugSchedCommand implements SubCommand {
             }
         }
 
-        //⑤ 结论：70 tick 后（全部周期任务均已自取消）以本次原始值给出"能否直切"
         grs.runDelayed(plugin, task -> {
             int globalPeriod = (tick[1] >= 0 && tick[3] >= 0) ? tick[3] - tick[1] : -1;
             int bukkitPeriod = (tick[4] >= 0 && tick[6] >= 0) ? tick[6] - tick[4] : -1;
@@ -411,13 +369,6 @@ public class DebugSchedCommand implements SubCommand {
         return true;
     }
 
-    /**
-     * 关键行双写：玩家侧（Adventure {@code Component}，文本与既有实现逐字相同）+ 服务端日志
-     * （{@link DebugCommand#log}，带 {@code [command-debug]} 前缀）。
-     * <p>判定"关键行"的口径：结论/判据行与语义原始值行（probe start · ① execute · ② boundary · ④ cancel 三态 ·
-     * ③d adapter cancel · ④m verdict · ④p port leg · ⑤ raw · ⑤ verdict）；逐行刷屏明细
-     * （矩阵逐行 tick、逐次触发 #n、逐 tick 端口链）仍只发玩家侧 —— 日志保持可 grep、不刷屏。
-     */
     private void sendKey(Player player, String text){
         player.sendMessage(Component.text(text));
         DebugCommand.log(text);

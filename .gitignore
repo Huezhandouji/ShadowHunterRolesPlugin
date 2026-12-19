@@ -1,11 +1,4 @@
-# ============================================================================
-# ShadowHunterRolesPlugin —— git 忽略规则
-# 覆盖：Java/Gradle 构建产物、Paper 服务端运行物、IDE、操作系统、临时文件、本地配置。
-# 注意：本文件不支持行尾注释（# 只有在行首才是注释），故所有说明均独立成行。
-# 提示：已被 git 跟踪的文件不受本文件影响；要停止跟踪需先执行 git rm --cached <路径>。
-# ============================================================================
-
-# ---------- Java / Gradle 构建产物 ----------
+# Java / Gradle
 build/
 out/
 target/
@@ -15,24 +8,22 @@ bin/
 !gradle/wrapper/gradle-wrapper.jar
 .gradle/
 .kotlin/
-# 工作区内的 GRADLE_USER_HOME（本次重构设置，构建缓存、不入库）
 .gradle-work/
 
-# ---------- 本地 / 机器相关配置 ----------
-# 含本机路径（pluginCopyPath 指向本机测试服）；构建脚本按“可选属性”处理，缺失不影响构建
+# 本地配置
 gradle.properties
+!gradle.properties
+gradle.local.properties
 local.properties
 *.local
 .env
 .env.*
-!gradle/wrapper/gradle-wrapper.properties
 
-# ---------- Paper 服务端运行物 ----------
+# Paper 运行目录与日志
 run/
 server/
 plugins/
 logs/
-# 说明：测试记录 / 冻结日志 / 验证评审报告 / agent 过程记录统一放在 debug-logs/（其忽略规则见下方 debug-logs 段）
 *.log
 eula.txt
 server.properties
@@ -44,9 +35,8 @@ usercache.json
 world/
 world_nether/
 world_the_end/
-debug-logs
 
-# ---------- IDE ----------
+# IDE
 .idea/
 *.iml
 *.ipr
@@ -59,7 +49,7 @@ debug-logs
 *.code-workspace
 nbproject/
 
-# ---------- 操作系统 ----------
+# OS
 .DS_Store
 ._*
 .Spotlight-V100
@@ -68,7 +58,7 @@ Thumbs.db
 ehthumbs.db
 desktop.ini
 
-# ---------- 临时 / 崩溃转储 / 补丁残留 ----------
+# 临时文件
 *.tmp
 *.bak
 *.swp
@@ -79,35 +69,11 @@ desktop.ini
 hs_err_pid*
 replay_pid*
 
-# ---------- 调试/工作日志目录（内容默认不入库，只保留说明；冻结证据需要入库时用 git add -f） ----------
-# 说明：测试记录、回滚快照与过程文档自 2026-09-18 起统一放在 debug-logs/ 下；
-#       本规则只影响“新增/未跟踪”文件 —— 已被 git 跟踪的历史证据仍留在版本控制内（用户裁定 A）。
+# 调试日志、工具目录与本地探针
+debug-logs
 debug-logs/**
 !debug-logs/README.md
-
-# ---------- 协作与工具产物 ----------
 .agent-teams/
 .scratch/
 .b-flow-scratch/
-
-# ---------- probe/（结构整理④ · t140：用户裁定「probe 不进库」）----------
-# 理由一句：probe = **工装件**（开发期探针插件，自带独立 Gradle 构建、非发布物）⇒ 不入库 ✓。
-# 形态：独立 Gradle 构建（`gradlew -p probe jar`，与主构建各自 settings/build 脚本）⇒ 不随主产物分发 ✓。
-# 脱管：本目录原被跟踪 6 件，已由 `git rm -r --cached probe` 显式停止跟踪（**工作区文件保留**，盘上仍可构建 ✓）；
-#       代价如实标注：源码不再受版本控制，磁盘丢失则无法从 git 恢复；要改主意 ⇒ 一条 `git add probe` 即可恢复跟踪 ✓。
-# ★ 单元测试仍入库 ✗✓：`src/test/**` **不得**加入忽略（用户已裁定，与 probe 是两回事）✓。
 probe/
-
-# ---------- debug-logs（用户裁定 2026-09-21：整体不入库）----------
-# 本目录只存在于工作目录，不随克隆/推送传播。
-# 其中 debug-logs/回滚快照/jars 的 11 代归档制品是本机唯一副本，请自行备份。
-# 因此：不要再对 debug-logs 执行 git add -f；也不要用 git grep 对 debug-logs 下的文件做判据（未跟踪件恒空）。
-# 证据与台账仍在盘上、仍可 read，但不再与 commit 绑定。
-
-# 构建配置必须随库分发：本工程路径含 CJK，gradle.properties 里的 jvmargs/-Dfile.encoding 是 :test 能跑起来的前提（见 debug-logs/测试记录/阶段9/阶段9-测试缝环境前置-说明.txt）
-!gradle.properties
-
-# ── 阶段 10 · t59（裁定 P3）：入库默认值 + 本机专属覆盖的**分界** ──────────────────────────
-# gradle.properties 只放可移植项（随库分发 ✓）；本机专属项（服务端 plugins 目录等）写进下面这个文件，
-# 它**不入库**（每台机器不同），构建脚本在它不存在时按 no-op 处理 ⇒ 任务照常可用 ✓
-gradle.local.properties

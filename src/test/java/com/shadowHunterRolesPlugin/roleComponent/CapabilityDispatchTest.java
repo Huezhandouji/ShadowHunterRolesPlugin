@@ -44,38 +44,19 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 锁住能力模型的真值表。
- * <p>能单测的原因：断言只问"这个对象实现了哪些能力接口"与"能力自报的真值"，不碰 Bukkit 注册表。
- * 组件的构造器只把 id / 服务集 / 描述符存起来（**不做副作用**），因此可以用一个**空的
- * {@code ComponentServicesPort}** 把它们造出来（服务集从不被读：本测试不调 {@code update()} /
- * {@code buildItem()}）。
- * <p>真值表冻结的是能力模型：谁产出物品 = 主动组件家族（技能 ∪ 主武器）；"外观是否依赖活状态" =
- * 组件自报的 {@code dependsOnLiveState()}（框架不再点名任何具体组件类）。{@code ExampleSelfRefreshingSkill}
- * 故意是"产出物品但外观不依赖活状态"的那一个 —— 它是这个模型存在的理由，本测试把它显式钉住。
- * <p>判据形态：热键栏那三件事已不再是"实现了哪个接口"（那三个接口已删除），而改为
- * "是不是主动组件家族" + "自报的真值"；接受集与旧形态逐字相同（旧接口的唯一实现者就是主动组件家族）。
- */
+/** 校验组件能力真值表，确认物品产出归属主动组件家族且外观刷新依赖各组件自报状态。 */
 public class CapabilityDispatchTest {
 
-    /**
-     * **离线测试基设**：装一个最小 {@code KeyFactory} 桩。
-     * <p>{@code RedEvolutionPassive} 有静态常量 {@code HEALTH_BONUS_KEY}（走 {@code KeyFactory.Registry.of(...)}），
-     * 而该实现只在插件 {@code onEnable} 才 install ⇒ 不装桩时连类都加载不了
-     * （{@code ExceptionInInitializerError}）。本套件**自己装**，不搭别人的便车
-     * （{@code Registry} 是全局静态，谁先跑不该决定本套件能不能跑 —— 这条顺序依赖是实测踩到的）。
-     */
+    /** 离线测试前安装最小 {@code KeyFactory} 桩以支持加载带静态键的组件类。 */
     @BeforeClass
     public static void installKeyFactoryStub() {
         KeyFactory.Registry.install(key -> new NamespacedKey("shadowhunterroles", key));
     }
 
-    /** 空服务集：三个成员全 null，构造组件时只被存下来（本测试从不读它）。 */
     private static ComponentServicesPort inertServices() {
         return new ComponentServicesPort(null, null, null);
     }
 
-    /** 全部**既有**具体组件（含示例组件）+ 每个组件的冻结期望（是否产出物品、是否依赖活状态）。 */
     private static Map<String, Object> components() {
         ComponentServicesPort svc = inertServices();
         Map<String, Object> out = new LinkedHashMap<>();
@@ -95,7 +76,6 @@ public class CapabilityDispatchTest {
         out.put("RedBleedPassive", new RedBleedPassive("t_14", svc, new RedBleedPassive.Specification()));
         out.put("RedEquipmentsPassive", new RedEquipmentsPassive("t_15", svc, new RedEquipmentsPassive.Specification()));
         out.put("RedEvolutionPassive", new RedEvolutionPassive("t_16", svc, new RedEvolutionPassive.Specification()));
-        //冷识（lethe）一族（2026-10-30 重做）：弓弩主武器 + 3 技能产出物品；3 被动 + 3 服务组件不产物品
         out.put("LetheMainWeapon", new LetheMainWeapon("t_17", svc, new LetheMainWeapon.Specification()));
         out.put("LetheForgetSkill", new LetheForgetSkill("t_18", svc, new LetheForgetSkill.Specification()));
         out.put("LetheSummonSkill", new LetheSummonSkill("t_19", svc, new LetheSummonSkill.Specification()));
@@ -109,9 +89,7 @@ public class CapabilityDispatchTest {
         return out;
     }
 
-    /** 冻结真值表：`产出物品`（= 主动组件家族）与 `依赖活状态`（= dependsOnLiveState()）。 */
     private static final String[][] EXPECTED = {
-            // 组件名, 是否产出物品, 是否依赖活状态（"N/A" = 不产出物品 ⇒ 该方法不存在）
             {"MikomakoBloodySlashSkill", "true", "true"},
             {"MikomakoCircleSlashSkill", "true", "true"},
             {"MikomakoUnconcernSkill", "true", "true"},
@@ -128,7 +106,6 @@ public class CapabilityDispatchTest {
             {"RedBleedPassive", "false", "N/A"},
             {"RedEquipmentsPassive", "false", "N/A"},
             {"RedEvolutionPassive", "false", "N/A"},
-            //冷识一族（2026-10-30 重做）：主武器 + 三技能 = 产出物品；被动与服务组件不产物品
             {"LetheMainWeapon", "true", "true"},
             {"LetheForgetSkill", "true", "true"},
             {"LetheSummonSkill", "true", "true"},
@@ -141,7 +118,7 @@ public class CapabilityDispatchTest {
             {"LetheFloatingTextComponent", "false", "N/A"}
     };
 
-    /** 逐组件比对冻结真值表（22 个具体组件；枚举里没有的面 = 新增组件 ⇒ 本断言会提醒补表）。 */
+    /** 逐组件比对是否产出物品与是否依赖活状态的冻结真值表。 */
     @Test
     public void capabilityTruthTableIsFrozen() {
         Map<String, Object> actual = components();
@@ -166,7 +143,7 @@ public class CapabilityDispatchTest {
         }
     }
 
-    /** 产出物品者 = {技能家族} ∪ {主武器家族}（= 主动组件家族）；被动**不在**其内。 */
+    /** 产出物品的组件严格等于主动组件家族，被动组件不在其内。 */
     @Test
     public void providersAreExactlyTheActiveComponentFamilies() {
         for (Object component : components().values()) {
@@ -186,8 +163,7 @@ public class CapabilityDispatchTest {
         }
     }
 
-    /** A8② 的显式例外：**技能家族里**唯一"外观不依赖活状态"的就是那个示例（它是能力模型存在的理由）；
-     *  主武器不是技能族（它按 A12 边界本来就 false，由另一个测试单独钉住）。 */
+    /** 技能家族中仅示例组件的外观不依赖活状态。 */
     @Test
     public void onlyTheExampleOverridesTheSkillFamilyDefaultToFalse() {
         List<String> exceptions = new ArrayList<>();
@@ -201,7 +177,7 @@ public class CapabilityDispatchTest {
                 java.util.Collections.singletonList("ExampleSelfRefreshingSkill"), exceptions);
     }
 
-    /** 技能家族的默认能力 = true；主武器/其它 = 默认 false（`Skill` 是唯一的覆写点）。 */
+    /** 技能家族默认依赖活状态，主武器与其他组件默认返回 false。 */
     @Test
     public void skillFamilyDefaultsToLiveStateAndMainWeaponDoesNot() {
         for (Object component : components().values()) {

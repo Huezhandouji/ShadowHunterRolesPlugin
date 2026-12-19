@@ -25,23 +25,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 一技能：**贯通新生**（白兰花）。
- *
- * <h2>需求</h2>
- * 施放期间**禁用其它技能与主武器**、缓慢 III、不可跳跃；连续四段戳击：
- * <pre>
- *   0.00s  7 格
- *   0.40s  7 格
- *   0.60s  7 格
- *   0.95s  8 格（额外缓慢 IV 0.5 秒）
- * </pre>
- * 每段对沿途所有敌人：5 层流血 + 0.05 秒定身（STUN 1 刻）+ 12 物理 + 4~8 特殊值；
- * 每段若命中，则给红一个短暂的 FOV 变化（速度 II 4 刻）。CD 10 秒（施放即进入）。
- */
+/** 「红」一技能「贯通新生」，施放期间禁用其它技能与主武器、施加缓慢 III 并禁跳，连续发动四段穿刺（7、7、7、8 格），对沿途敌人叠加 5 层流血、0.05 秒眩晕、12 点物理与 4 到 8 点特殊值伤害，命中时给予短暂速度 II 反馈。 */
 public class RedDeeplySorrowSkill extends Skill {
 
-    /** 本组件的登记 id。 */
     public static final String ID = "red_deeply_sorrow_skill";
 
     public static final double PHYSICAL = 12d;
@@ -52,11 +38,9 @@ public class RedDeeplySorrowSkill extends Skill {
     public static final int ROOT_TICKS = 1;
     public static final int COOLDOWN = 200;
 
-    /** 四段的触发刻（相对施放）。 */
     private static final int[] THRUST_TICKS = {1, 9, 13, 20};
     private static final double[] THRUST_LENGTHS = {7d, 7d, 7d, 8d};
 
-    /** 施放期间禁跳的修饰符键。 */
     private static final NamespacedKey NO_JUMP_KEY = KeyFactory.Registry.of("red_thrust_no_jump");
 
     private VitalsComponent vitals;
@@ -76,7 +60,6 @@ public class RedDeeplySorrowSkill extends Skill {
         super(id, services, specification);
     }
 
-    /** 描述符：CD 200 刻 / 耗能 0 / 白兰花。 */
     public static final class Specification extends Skill.Specification<RedDeeplySorrowSkill> {
 
         public Specification() {
@@ -152,7 +135,6 @@ public class RedDeeplySorrowSkill extends Skill {
         }));
     }
 
-    /** 第 {@code index} 段戳击。 */
     private void thrust(int index) {
         Player caster = svc().self().player();
         if (caster == null || !caster.isOnline() || caster.isDead()) {
@@ -187,7 +169,6 @@ public class RedDeeplySorrowSkill extends Skill {
             int special = SANTE_MIN + ThreadLocalRandom.current().nextInt(SANTE_MAX - SANTE_MIN + 1);
             sante.decreaseSanTE(victim.getUniqueId(), (int) Math.round(special + bonus));
             bleed.applyStacks(victim.getUniqueId(), BLEED_STACKS);
-            // 0.05 秒定身 = STUN 1 刻（插件侧控制，走 Buff 组件记账）
             buff.addTo(victim, BuffType.STUN, ROOT_TICKS);
             if (last) {
                 buff.applyPotionEffectTo(victim, PotionEffectType.SLOWNESS, 10, 3, true, false);
@@ -195,7 +176,6 @@ public class RedDeeplySorrowSkill extends Skill {
             RedFx.bloodSplat(victim, 16);
         }
 
-        // FOV：命中瞬间给红一个极短的速度 II（客户端 FOV 会轻推一下）
         if (!victims.isEmpty()) {
             buff.applyPotionEffect(PotionEffectType.SPEED, 4, 1, true, false);
             bleed.onPlayerHit(caster);
@@ -208,7 +188,6 @@ public class RedDeeplySorrowSkill extends Skill {
         }
     }
 
-    /** 只在剩余 CD 内减，避免把已就绪的技能减成负数。 */
     private void refundCooldown() {
         int remaining = remainingCooldownTicks();
         if (remaining > 0) {
@@ -216,7 +195,6 @@ public class RedDeeplySorrowSkill extends Skill {
         }
     }
 
-    /** 是否正在施放（主武器 / 其它技能据此关闸）。 */
     public boolean isCasting() {
         return casting;
     }

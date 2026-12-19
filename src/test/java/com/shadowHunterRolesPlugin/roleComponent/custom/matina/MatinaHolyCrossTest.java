@@ -9,28 +9,12 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 一技能「海晶灯」巨大粒子十字架的**几何**离线单测（2026-10-31 需求）。
- *
- * <h2>判据来源</h2>
- * 需求：使用一技能时，在其正中心生成一个**巨大的粒子美丽十字架**，**正面朝向 matina 的视角**。
- * <ul>
- *   <li>巨大：竖杆 {@value MatinaRageVfx#HOLY_CROSS_HEIGHT} 格高、横杆总宽
- *       {@code 2 × }{@value MatinaRageVfx#HOLY_CROSS_ARM} 格；</li>
- *   <li>十字形：横杆位于竖杆 {@value MatinaRageVfx#HOLY_CROSS_ARM_RATIO} 高度处（上臂短、下臂长）；</li>
- *   <li>朝向：十字架在**竖直平面**内，平面法线 = 施法者水平视线 ⇒ 从她视角看是正面（运行时由
- *       {@link MatinaRageVfx#holyCross} 把本地 {@code (x, y)} 偏移映射到 {@code side / up} 两轴）。</li>
- * </ul>
- *
- * <h2>为什么能离线跑</h2>
- * {@link MatinaRageVfx#crossLocalPoints()} 是纯函数（只做坐标计算，不碰世界 / 玩家）；
- * {@link MatinaRageVfx#holyCross} 在 {@code world == null} 时静默返回，可安全调用。
- */
+/** 校验「马提娜」一技能海晶灯巨大粒子十字架的尺寸、对称采样点与空参安全性。 */
 public class MatinaHolyCrossTest {
 
     private static final double EPS = 1.0E-9d;
 
-    /** 十字架尺寸符合"巨大"需求：5 格高、4 格宽、横杆在 62% 高度。 */
+    /** 十字架高 5 格、宽 4 格，横杆位于 62% 高度。 */
     @Test
     public void crossDimensionsAreBigAndUpright() {
         assertEquals(5.0d, MatinaRageVfx.HOLY_CROSS_HEIGHT, EPS);
@@ -38,7 +22,7 @@ public class MatinaHolyCrossTest {
         assertEquals(0.62d, MatinaRageVfx.HOLY_CROSS_ARM_RATIO, EPS);
     }
 
-    /** 采样点全部落在"竖杆 + 横杆"两笔上，且关于竖杆左右对称、交点不重复。 */
+    /** 采样点落在竖杆与横杆两笔上，左右对称且交点不重复。 */
     @Test
     public void crossPointsFormASymmetricCross() {
         List<Vector> points = MatinaRageVfx.crossLocalPoints();
@@ -73,7 +57,7 @@ public class MatinaHolyCrossTest {
                 hasPoint(points, 0d, -MatinaRageVfx.HOLY_CROSS_HEIGHT / 2d));
     }
 
-    /** 空世界 / 空中心 / 空视线都不得抛异常（只在纯几何层测，不触发真实 spawnParticle）。 */
+    /** 世界、中心或视线为空时安全返回不抛异常。 */
     @Test
     public void holyCrossIsSilentWithNullInputs() {
         MatinaRageVfx.holyCross(null, null, null);

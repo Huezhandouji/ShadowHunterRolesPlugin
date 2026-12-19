@@ -13,41 +13,18 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/**
- * 「狂躁牧师·马提娜」被动 {@link MatinaKuangPassive}（狂暴值 KUANG）的**离线**单测。
- *
- * <h2>判据来源</h2>
- * 需求「狂暴指数」那张表（1 回血 8 / 4 回能 1 / 7 回 san 5 / 10 免疫缓慢 / 15 真伤 6【不与 20 层叠加】/
- * 20 真伤 8 / 30 抗性 2 / 每秒 −1 层 / &gt;60 每秒死亡判定 / 每层一个环绕粒子）。
- *
- * <h2>为什么能离线跑</h2>
- * 与 {@code CapabilityDispatchTest} 同一做法：组件的构造器**只把 id / 服务集 / 描述符存起来**、
- * 不做任何副作用 ⇒ 用一个**空的 {@code ComponentServicesPort} 桩**即可构造。
- * 本类只覆盖**不需要玩家实例**的那部分：层数读写、阈值判定、真伤取值、操作面、lore 文案、
- * actionbar HUD 的**画法**（纯函数）。
- *
- * <h2>判据边界（如实申报）</h2>
- * <ul>
- *   <li><b>不</b>覆盖：第 1 层的"攻击回复自己 8 点生命"实际结算（{@code healSelf} 要真实 {@code Player}
- *       ⇒ 属运行级）、每秒衰减节拍与暴走**掷骰**结果（{@code update()} 要有玩家）、环绕粒子、
- *       actionbar 的**发送**本身（{@code Player#sendActionBar}）—— 这些都在组件里但需要 Bukkit 运行环境。</li>
- *   <li><b>不</b>覆盖：与其它组件的装配依赖是否满足（归 {@code Role#verifyDependencies()} 那一层）。</li>
- * </ul>
- */
+/** 校验「马提娜」狂暴值被动 {@link MatinaKuangPassive} 的层数读写、真伤分档、阈值判定、操作面与 HUD 渲染纯函数。 */
 public class MatinaKuangTest {
 
-    /** 空服务集桩（构造期只存字段 ⇒ 不需要真服务）。 */
     private static ComponentServicesPort inertServices() {
         return new ComponentServicesPort(null, null, null);
     }
 
-    /** 一个全新的被动实例（层数 0）。 */
     private static MatinaKuangPassive fresh() {
         return new MatinaKuangPassive(MatinaKuangPassive.ID, inertServices(),
                 new MatinaKuangPassive.Specification());
     }
 
-    /** 把层数直接摆到某个值（走公开写口）。 */
     private static MatinaKuangPassive at(int layers) {
         MatinaKuangPassive passive = fresh();
         passive.setKuang(layers);
@@ -58,7 +35,7 @@ public class MatinaKuangTest {
         return PlainTextComponentSerializer.plainText().serialize(component);
     }
 
-    // ───────── ① 层数读写 ─────────
+    // ===== 层数读写 =====
 
     @Test
     public void startsAtZero() {
@@ -105,7 +82,7 @@ public class MatinaKuangTest {
         assertEquals(0, passive.kuang());
     }
 
-    // ───────── ② 真伤：15 层与 20 层**不叠加**（需求明写） ─────────
+    // ===== 15 层与 20 层真伤不叠加 =====
 
     @Test
     public void trueDamageIsOffBelowFifteen() {
@@ -125,7 +102,7 @@ public class MatinaKuangTest {
         assertEquals("20 层取代 15 层，而不是 6+8", 8d, at(99).attackTrueDamage(), 0d);
     }
 
-    // ───────── ③ 阈值判定（1 / 10 / 30 / >60） ─────────
+    // ===== 阈值判定 =====
 
     @Test
     public void selfHealThresholdIsOne() {
@@ -151,7 +128,7 @@ public class MatinaKuangTest {
         assertTrue(at(MatinaKuangPassive.OVERLOAD_THRESHOLD + 1).overloaded());
     }
 
-    // ───────── ④ 操作面（字符串指令薄适配） ─────────
+    // ===== 组件操作面 =====
 
     @Test
     public void operationReadsValue() {
@@ -195,7 +172,7 @@ public class MatinaKuangTest {
         assertEquals("拒绝的指令不得改动层数", 3, passive.kuang());
     }
 
-    // ───────── ⑤ 玩家可见文案 ─────────
+    // ===== 可见文案 =====
 
     @Test
     public void loreLineCarriesLayerCount() {
@@ -210,9 +187,9 @@ public class MatinaKuangTest {
         assertFalse("60 层本身不提示", plain(MatinaKuangPassive.loreLineFor(60)).contains("暴走判定中"));
     }
 
-    // ───────── ⑥ actionbar HUD（2026-10-31 需求）─────────
+    // ===== 动作栏 HUD =====
 
-    /** 60 层前每 5 层加一格 ⇒ 12 格 = 60 层满格。 */
+    /** 60 层前每 5 层填充 1 格，满 12 格对应 60 层。 */
     @Test
     public void barFilledGrowsEveryFiveLayers() {
         assertEquals(0, MatinaKuangPassive.barFilled(0));
@@ -227,7 +204,7 @@ public class MatinaKuangTest {
         assertEquals("12 格常量", 12, MatinaKuangPassive.BAR_SEGMENTS);
     }
 
-    /** 正常区：{@code [############]}（12 格固定），红色填充数 = 已填充格数。 */
+    /** 正常区渲染固定 12 格红色进度条。 */
     @Test
     public void normalBarHasTwelveSlotsAndRedFilledSegments() {
         assertEquals(14, plain(MatinaKuangPassive.barComponent(0, 0)).length());
@@ -240,7 +217,7 @@ public class MatinaKuangTest {
         assertEquals("60 层：12 格全红", 12, countSlots(MatinaKuangPassive.barComponent(60, 0), NamedTextColor.RED));
     }
 
-    /** 60 层后：进度条变成红色乱码，且随帧变化（快速闪动）；60 层本身不进入乱码。 */
+    /** 超过 60 层后进度条切换为随帧闪动的红色乱码，60 层本身不乱码。 */
     @Test
     public void overloadAfterSixtyTurnsBarIntoFlashingRedGarble() {
         assertFalse("60 层本身不进乱码区", MatinaKuangPassive.isOverloadDisplay(60));
@@ -262,7 +239,7 @@ public class MatinaKuangTest {
         assertFalse("相邻帧必须不同（快速闪动）", first.equals(second));
     }
 
-    /** actionbar 整行：前缀 + 当前/上限值 + 进度条；60 层后追加「暴走」。 */
+    /** 动作栏整行包含前缀、数值与进度条，超过 60 层追加暴走标记。 */
     @Test
     public void hudLineCarriesValueAndOverloadMarker() {
         String normal = plain(MatinaKuangPassive.hudComponent(37, 0));
@@ -275,7 +252,6 @@ public class MatinaKuangTest {
         assertTrue("60 层后要带暴走标记，实际 = " + overload, overload.contains("暴走"));
     }
 
-    /** 按叶子组件数颜色出现次数（每个槽 / 每个括号都是一个显式着色的叶子）。 */
     private static int countSlots(Component component, net.kyori.adventure.text.format.TextColor color) {
         if (component.children().isEmpty()) {
             return color.equals(component.color()) ? 1 : 0;

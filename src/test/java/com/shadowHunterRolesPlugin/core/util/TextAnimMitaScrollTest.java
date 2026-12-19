@@ -4,38 +4,11 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
-/**
- * ★ **米塔风格 / 字体掉落**（{@link TextUtil.Style#MITA_SCROLL}）的离线穷举单测。
- *
- * <h2>口径</h2>
- * 「**生成时是正常文本，消失时才掉落**」：字先原地正常显示（出现 + 停留），
- * 到消失阶段才落到正下方地面 → 触地弹跳 → **空中翻滚** → **平躺不动** → 淡出。
- *
- * <h2>2026-10-04 加强的物理（本测试的断言对象）</h2>
- * <ol>
- *   <li><b>落地位置小幅度不同</b>：每字有自己的横向漂移 ⇒ 落点散成一小圈；</li>
- *   <li><b>落地角度不同</b>：躺倒俯仰 = −88° ± 24°、偏航 = ±30°，**每字固定**；</li>
- *   <li><b>丝滑翻动</b>：空中额外翻 0..2 圈，按总下落进度驱动 ⇒ 落地收敛到躺倒角；</li>
- *   <li><b>跳完平躺不动</b>：静止后横向/竖直全冻结（不许"钉住了还在滑"）。</li>
- * </ol>
- *
- * <h2>为什么值得单测</h2>
- * 这套物理全是**无报错**的行为：算错了只会"字掉错高度 / 穿地 / 不弹 / 不翻 / 躺得一样 /
- * 静止后还在滑 / 掉到一半被强收"，运行期看不出来。且它是**纯函数自积分**（不借任何实体）
- * ⇒ 正好可以离线把每条性质钉死。
- *
- * <p>移植对象 = 数据包 V26.2 的 {@code operation/drop}（重力 + 反弹）
- * 与 {@code positional/animation/process/drop} 的落地淡出。
- *
- * <h2>★ 元组口径（改版后）</h2>
- * {@code scrollTrackAt} 返回 **6 元**：{@code [x, z, y, pitch(度), yaw(度), restingAt]}
- * —— 水平分量在前，y 在第 3 位。
- */
+/** 校验 {@link TextUtil.Style#MITA_SCROLL} 字体掉落物理的横向漂移、落地角度、翻滚收敛、静止冻结与淡出时长。 */
 public class TextAnimMitaScrollTest {
 
     private static final long SEED = 20261004L;
 
-    /** 元组下标（避免满篇魔数）。 */
     private static final int X = 0;
     private static final int Z = 1;
     private static final int Y = 2;
@@ -43,11 +16,10 @@ public class TextAnimMitaScrollTest {
     private static final int YAW = 4;
     private static final int REST = 5;
 
-    // ───────── 兼容读口：历史方法仍必须存在且安全 ─────────
+    // ===== 兼容读口 =====
 
     @Test
     public void legacyHorizontalReadersStillReturnZero() {
-        // ★ 旧的"水平散布"读口已废除水平位移（改由漂移读口承担）⇒ 恒 0，保证旧调用方不炸
         for (int i = 0; i < 64; i++) {
             assertEquals("scrollSpeedOf 必须恒 0", 0d, TextUtil.Anim.scrollSpeedOf(i, SEED), 1e-12);
             assertEquals("scrollAngleOf 必须恒 0", 0d, TextUtil.Anim.scrollAngleOf(i, SEED), 1e-12);
@@ -82,7 +54,7 @@ public class TextAnimMitaScrollTest {
         }
     }
 
-    // ───────── 新增：横向漂移读口（落地位置小幅度不同） ─────────
+    // ===== 横向漂移 =====
 
     @Test
     public void driftSpeedStaysInConfiguredRange() {
@@ -96,7 +68,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void driftAngleCoversFullCircle() {
-        // 满圈 ⇒ 落点散成一圈，而不是全朝同一侧
         boolean sawLower = false;
         boolean sawUpper = false;
         for (int i = 0; i < 64; i++) {
@@ -114,13 +85,12 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void differentCharsDriftDifferently() {
-        // 反证：若每字漂移一样，就退化成"整行一起平移"，不是"散落"
         double a = TextUtil.Anim.scrollDriftOf(0, SEED);
         double b = TextUtil.Anim.scrollDriftOf(1, SEED);
         assertNotEquals("相邻字的漂移速度不该相同", a, b, 1e-9);
     }
 
-    // ───────── 新增：落地角度随机（每字不同且固定） ─────────
+    // ===== 落地角度与翻滚 =====
 
     @Test
     public void liePitchIsJitteredPerCharButBounded() {
@@ -135,7 +105,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void liePitchActuallyVariesAcrossChars() {
-        // ★ "每字躺得不一样" —— 必须有真实差异，否则等于没加
         boolean varies = false;
         float first = TextUtil.Anim.scrollLiePitchOf(0, SEED);
         for (int i = 1; i < 32; i++) {
@@ -173,7 +142,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void someCharsTumbleAndSomeDoNot() {
-        // 全部同圈数 ⇒ 一排字翻得一模一样（很假）⇒ 必须有差异
         boolean sawZero = false;
         boolean sawMore = false;
         for (int i = 0; i < 64; i++) {
@@ -188,7 +156,7 @@ public class TextAnimMitaScrollTest {
         assertTrue("必须有的字不翻、有的字翻（参差感）", sawZero && sawMore);
     }
 
-    // ───────── 位置积分（掉落 + 弹跳 + 横向漂移） ─────────
+    // ===== 位置积分与静止冻结 =====
 
     @Test
     public void stateAtFrameZeroIsAtStart() {
@@ -237,7 +205,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void horizontalDriftStaysWithinMax() {
-        // ★ 落地位置只是"小幅度"不同 ⇒ 全过程水平偏移必须有界
         for (int i = 0; i < 16; i++) {
             double limit = TextUtil.Anim.SCROLL_DRIFT_MAX * 2d + 1e-6d;
             for (int f = 0; f <= 300; f++) {
@@ -253,7 +220,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void charsLandAtDifferentPlaces() {
-        // ★ 需求核心：落地位置"小幅度不同" ⇒ 终点的水平落点必须散开
         boolean differs = false;
         double[] first = TextUtil.Anim.scrollTrackAt(0, SEED, 300, 0d, -1.2d, 0d, 300);
         for (int i = 1; i < 24; i++) {
@@ -268,7 +234,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void horizontalFreezesAfterResting() {
-        // ★★ 静止后横向必须锁死 —— 否则会出现"被 FIXED 钉住了却还在平移"的矛盾动作
         for (int i = 0; i < 8; i++) {
             int restAt = -1;
             for (int f = 0; f <= 300 && restAt < 0; f++) {
@@ -289,7 +254,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void poseIsStableAfterResting() {
-        // ★ "跳到平躺在地上不动" ⇒ 静止后姿态必须完全冻结
         for (int i = 0; i < 8; i++) {
             double[] a = TextUtil.Anim.scrollTrackAt(i, SEED, 150, 0d, -1.2d, 0d, 300);
             double[] b = TextUtil.Anim.scrollTrackAt(i, SEED, 260, 0d, -1.2d, 0d, 300);
@@ -300,7 +264,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void restingPitchEqualsThatCharsLieAngle() {
-        // ★ 静止时的俯仰 == 该字自己的躺倒角（每字不同），而不是全体同一个常数
         for (int i = 0; i < 16; i++) {
             double[] s = TextUtil.Anim.scrollTrackAt(i, SEED, 400, 0d, -1.2d, 0d, 400);
             assertEquals("静止俯仰必须等于该字的躺倒角，index=" + i,
@@ -312,7 +275,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void landingAnglesActuallyDifferAcrossChars() {
-        // ★ 需求核心：落地后"跳动角度不同" ⇒ 终点的 pitch/yaw 必须真有差异
         double firstPitch = TextUtil.Anim.scrollTrackAt(0, SEED, 400, 0d, -1.2d, 0d, 400)[PITCH];
         double firstYaw = TextUtil.Anim.scrollTrackAt(0, SEED, 400, 0d, -1.2d, 0d, 400)[YAW];
         boolean pitchVaries = false;
@@ -332,7 +294,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void airbornePoseDiffersFromLandingPose() {
-        // ★ "空中自然翻转" ⇒ 空中姿态必须与落地姿态不同（否则等于没翻）
         boolean anyDiffers = false;
         for (int i = 0; i < 16; i++) {
             double[] air = TextUtil.Anim.scrollTrackAt(i, SEED, 3, 0d, -4d, 0d, 300);
@@ -350,7 +311,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void tumbleConvergesToLieAngleOnLanding() {
-        // ★ 丝滑的关键：翻滚必须"落地即收敛" —— 静止前一帧与静止后一帧不得跳变过大
         for (int i = 0; i < 16; i++) {
             int restAt = -1;
             for (int f = 0; f <= 300 && restAt < 0; f++) {
@@ -384,7 +344,7 @@ public class TextAnimMitaScrollTest {
         assertEquals(a[Y], b[Y], 1e-9);
     }
 
-    // ───────── 淡出 ─────────
+    // ===== 淡出与时长预算 =====
 
     @Test
     public void fadeStartsFullyOpaque() {
@@ -412,8 +372,6 @@ public class TextAnimMitaScrollTest {
     public void negativeFadeFrameTreatedAsStart() {
         assertEquals(1d, TextUtil.Anim.scrollFadeOpacity(-10), 1e-9);
     }
-
-    // ───────── 新口径：生成时"正常文本"，消失时才掉落 ─────────
 
     @Test
     public void rollStartsAtTheBasePosition() {
@@ -462,8 +420,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void rollBudgetCoversRestAndFade() {
-        // ★ scrollRollTicksFor 必须 >= 实际静止刻 + 停留 + 淡出
-        //   否则整段会被 advance() 的兜底逻辑提前强收（字掉到一半突然消失）
         for (double h : new double[]{0.5d, 1d, 1.2d, 2d, 4d, 8d, 24d}) {
             int total = TextUtil.Anim.scrollRollTicksFor(h);
             int restAt = -1;
@@ -481,7 +437,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void rollBudgetCoversRestWithPerCharLift() {
-        // ★ 渲染侧传的是**逐字初速 + 逐字漂移**（不是 0）⇒ 预算也必须覆盖那种情况
         for (double h : new double[]{0.5d, 1.2d, 4d, 12d}) {
             for (int i = 0; i < 8; i++) {
                 int total = TextUtil.Anim.scrollRollTicksFor(h);
@@ -529,7 +484,6 @@ public class TextAnimMitaScrollTest {
 
     @Test
     public void legacyScrollStateAtMatchesGeneralTrack() {
-        // 旧口径读口必须与通用积分完全一致（保证既有调用方行为不变）
         for (int f = 0; f <= 120; f++) {
             double[] a = TextUtil.Anim.scrollStateAt(0, SEED, f, 4d, 200);
             double[] b = TextUtil.Anim.scrollTrackAt(0, SEED, f, 4d, 0d,
@@ -540,11 +494,10 @@ public class TextAnimMitaScrollTest {
         }
     }
 
-    // ───────── 确定性（可复现） ─────────
+    // ===== 确定性与视角切换 =====
 
     @Test
     public void trackIsDeterministicForSameInputs() {
-        // ★ 同一 (index, seed, frame, 参数) 必须得到完全一样的轨迹（离线可复现）
         for (int i = 0; i < 8; i++) {
             for (int f : new int[]{0, 1, 5, 20, 60, 150}) {
                 double[] a = TextUtil.Anim.scrollTrackAt(i, SEED, f, 0d, -1.6d, 0.05d, 300);
@@ -553,8 +506,6 @@ public class TextAnimMitaScrollTest {
             }
         }
     }
-
-    // ───────── ★ 落地后不再随视角转动（billboard 切换） ─────────
 
     @Test
     public void airborneUsesCenterBillboard() {
@@ -590,7 +541,7 @@ public class TextAnimMitaScrollTest {
         }
     }
 
-    // ───────── 风格接线 ─────────
+    // ===== 风格接线 =====
 
     @Test
     public void styleIsRegisteredAndDistinct() {

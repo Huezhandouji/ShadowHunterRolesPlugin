@@ -45,10 +45,10 @@ public class RoleVoiceCoverageTest {
 
     private static Map<String, String> expectedVoices() {
         Map<String, String> map = new LinkedHashMap<>();
-        map.put("Mikomako", "mikomako_floating_text");
+        map.put("mikomako", "mikomako_floating_text");
         map.put("red", "red_floating_text");
-        map.put("Heron", "heron_floating_text");
-        map.put("sinThorn", "role_voice_script");
+        map.put("heron", "heron_floating_text");
+        map.put("sin_thorn", "role_voice_script");
         map.put("matina", "matina_floating_text");
         map.put("lethe", "lethe_floating_text");
         map.put("tek", "role_voice_script");
@@ -72,7 +72,7 @@ public class RoleVoiceCoverageTest {
             Set<String> present = role.getComponents().keySet();
             long voiceCount = present.stream().filter(ALL_VOICE_IDS::contains).count();
 
-            if ("selfUpdateExample".equals(roleId)) {
+            if ("self_update_example".equals(roleId)) {
                 assertEquals("示例角色不参与语音覆盖（它是组件演示，不是世界观角色），实际 = " + present,
                         0L, voiceCount);
                 continue;

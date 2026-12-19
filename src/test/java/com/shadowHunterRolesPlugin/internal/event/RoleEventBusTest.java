@@ -36,9 +36,9 @@ public class RoleEventBusTest {
         List<Event> received = new ArrayList<>();
         bus.subscribe(Event.class, received::add);
 
-        RoleSetEvent set = new RoleSetEvent(uuid, "Mikomako");
-        RoleClearEvent clear = new RoleClearEvent(uuid, "Mikomako");
-        RoleDeathEvent death = new RoleDeathEvent(uuid, "Mikomako");
+        RoleSetEvent set = new RoleSetEvent(uuid, "mikomako");
+        RoleClearEvent clear = new RoleClearEvent(uuid, "mikomako");
+        RoleDeathEvent death = new RoleDeathEvent(uuid, "mikomako");
         bus.publish(set);
         bus.publish(clear);
         bus.publish(death);
@@ -58,9 +58,9 @@ public class RoleEventBusTest {
         List<Event> deaths = new ArrayList<>();
         bus.subscribe(RoleDeathEvent.class, deaths::add);
 
-        bus.publish(new RoleSetEvent(uuid, "Mikomako"));
-        bus.publish(new RoleClearEvent(uuid, "Mikomako"));
-        RoleDeathEvent death = new RoleDeathEvent(uuid, "Mikomako");
+        bus.publish(new RoleSetEvent(uuid, "mikomako"));
+        bus.publish(new RoleClearEvent(uuid, "mikomako"));
+        RoleDeathEvent death = new RoleDeathEvent(uuid, "mikomako");
         bus.publish(death);
 
         assertEquals(List.of("first-subscribed", "second-subscribed"), log);
@@ -75,7 +75,7 @@ public class RoleEventBusTest {
         bus.subscribe(RoleEvent.class, event -> order.add("base"));
         bus.subscribe(RoleDeathEvent.class, event -> order.add("concrete"));
 
-        bus.publish(new RoleDeathEvent(uuid, "Mikomako"));
+        bus.publish(new RoleDeathEvent(uuid, "mikomako"));
 
         assertEquals(List.of("concrete", "base"), order);
     }
@@ -95,7 +95,7 @@ public class RoleEventBusTest {
             bus.subscribe(RoleEvent.class, e -> log.add("newcomer"));  
         });
 
-        bus.publish(new RoleSetEvent(uuid, "Mikomako"));   
+        bus.publish(new RoleSetEvent(uuid, "mikomako"));   
         bus.publish(new RoleSetEvent(uuid, "red"));        
 
         assertEquals(List.of("early", "second", "second", "newcomer"), log);
@@ -114,7 +114,7 @@ public class RoleEventBusTest {
             throw new AssertionError("Error 也应被隔离");
         });
 
-        RoleSetEvent published = bus.publish(new RoleSetEvent(uuid, "Mikomako"));
+        RoleSetEvent published = bus.publish(new RoleSetEvent(uuid, "mikomako"));
 
         assertEquals(1, received.size());
         assertSame(published, received.get(0));
@@ -126,16 +126,16 @@ public class RoleEventBusTest {
         List<Event> received = new ArrayList<>();
         RoleEventBus.Subscription token = bus.subscribe(Event.class, received::add);
 
-        bus.publish(new RoleSetEvent(uuid, "Mikomako"));
+        bus.publish(new RoleSetEvent(uuid, "mikomako"));
         token.unsubscribe();
         token.unsubscribe();                                        
         assertTrue(token.isUnsubscribed());
-        bus.publish(new RoleClearEvent(uuid, "Mikomako"));
+        bus.publish(new RoleClearEvent(uuid, "mikomako"));
 
         assertEquals(1, received.size());
 
         bus.subscribe(Event.class, received::add);                  
-        bus.publish(new RoleDeathEvent(uuid, "Mikomako"));
+        bus.publish(new RoleDeathEvent(uuid, "mikomako"));
         assertEquals(2, received.size());
     }
 
@@ -148,7 +148,7 @@ public class RoleEventBusTest {
 
         bus.unsubscribeAll();
         bus.unsubscribeAll();
-        bus.publish(new RoleSetEvent(uuid, "Mikomako"));
+        bus.publish(new RoleSetEvent(uuid, "mikomako"));
 
         assertTrue(received.isEmpty());
     }
@@ -157,9 +157,9 @@ public class RoleEventBusTest {
     @Test
     public void eventsAreReadOnlyPayloadsAndPublishReturnsSameInstance() {
         UUID other = UUID.randomUUID();
-        RoleSetEvent set = new RoleSetEvent(other, "Mikomako");
+        RoleSetEvent set = new RoleSetEvent(other, "mikomako");
         assertEquals(other, set.getPlayerUuid());
-        assertEquals("Mikomako", set.getRoleId());
+        assertEquals("mikomako", set.getRoleId());
         assertTrue(set instanceof Event);
 
         assertSame(set, bus.publish(set));
@@ -185,7 +185,7 @@ public class RoleEventBusTest {
     /** 无订阅者时发布事件为空操作并原样返回事件。 */
     @Test
     public void publishWithoutSubscribersIsNoOp() {
-        RoleDeathEvent death = new RoleDeathEvent(uuid, "Mikomako");
+        RoleDeathEvent death = new RoleDeathEvent(uuid, "mikomako");
         assertSame(death, bus.publish(death));
     }
 }

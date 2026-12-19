@@ -47,6 +47,6 @@ public class CombatStateWiringTest {
         }
         assertEquals("注册表角色数变了：战斗状态覆盖也要同步", 14, checked.size());
         assertTrue("示例角色也必须挂战斗状态（framework demo 同样吃框架）",
-                checked.contains("selfUpdateExample"));
+                checked.contains("self_update_example"));
     }
 }

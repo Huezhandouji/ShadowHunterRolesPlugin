@@ -370,11 +370,11 @@ public class HunterMechanicsTest {
         int builtIns = 0;
         for (RoleLoader.Definition definition : new RoleLoader(Logger.getLogger("HunterMechanicsTest"))
                 .defaultDefinitions()) {
-            if ("selfUpdateExample".equals(definition.id())) {
+            if ("self_update_example".equals(definition.id())) {
                 builtIns = definition.builder().get().build().getComponents().size() - 1;
             }
         }
-        assertTrue("注册表里必须有 selfUpdateExample（内建基准）", builtIns > 0);
+        assertTrue("注册表里必须有 self_update_example（内建基准）", builtIns > 0);
         assertEquals("猎手应有的组件条数（内建 " + builtIns + " + 8 角色，含语音/圣装）；实际 = " + present,
                 builtIns + 8, role.getComponents().size());
     }

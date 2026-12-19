@@ -38,8 +38,7 @@ public interface RoleAPI {
 
     /**
      * 订阅角色事件流，按订阅顺序在主线程同步分发。单个处理器异常只记日志，不影响其余订阅者。
-     * <p>事件仅经本插件内部总线派发，不走 Bukkit 监听器体系。插件停用后会清空全部订阅。
-     *
+     * <p>事件仅经本插件内部总线派发，不走 Bukkit 监听器体系。插件停用后会清空全部订阅。*
      * @param handler 事件处理器，按具体 {@link Event} 子类型分派
      * @return 订阅令牌，用于幂等退订
      * @throws IllegalArgumentException handler 为 null

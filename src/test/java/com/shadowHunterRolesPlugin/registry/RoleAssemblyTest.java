@@ -143,11 +143,11 @@ public class RoleAssemblyTest {
     /** 通过示例角色反推内建组件数量，避免内建增减导致断言误报。 */
     private static int builtInComponentCount() {
         for (RoleLoader.Definition definition : loader().defaultDefinitions()) {
-            if ("selfUpdateExample".equals(definition.id())) {
+            if ("self_update_example".equals(definition.id())) {
                 return definition.builder().get().build().getComponents().size() - 1;
             }
         }
-        throw new AssertionError("注册表里必须有 selfUpdateExample（框架示例角色）");
+        throw new AssertionError("注册表里必须有 self_update_example（框架示例角色）");
     }
 
     /** 校验「芹泽沙耶香」已注册且六个专属组件齐全。 */
@@ -210,17 +210,18 @@ public class RoleAssemblyTest {
 
     /** 校验「梅妻鹤子」已注册且全部专属组件齐全。 */
     @Test
-    public void mikomakoIsRegisteredWithTenComponents() {        RoleLoader.Definition Mikomako = null;
+    public void mikomakoIsRegisteredWithTenComponents() {
+        RoleLoader.Definition mikomako = null;
         for (RoleLoader.Definition definition : loader().defaultDefinitions()) {
-            if ("Mikomako".equals(definition.id())) {
-                Mikomako = definition;
+            if ("mikomako".equals(definition.id())) {
+                mikomako = definition;
                 break;
             }
         }
-        assertTrue("defaultDefinitions() 里必须有 id = \"Mikomako\" 的角色（漏了 ⇒ 进游戏选不到梅妻鹤子）",
-                Mikomako != null);
+        assertTrue("defaultDefinitions() 里必须有 id = \"mikomako\" 的角色（漏了 ⇒ 进游戏选不到梅妻鹤子）",
+                mikomako != null);
 
-        Role role = Mikomako.builder().get().build();
+        Role role = mikomako.builder().get().build();
         role.verifyDependencies();
 
         assertTrue("梅妻鹤子缺必需依赖: " + role.missingRequiredDependencies(),
@@ -308,6 +309,24 @@ public class RoleAssemblyTest {
         for (RoleLoader.Definition definition : loader().defaultDefinitions()) {
             assertTrue("角色 id 重复: " + definition.id(), !seen.contains(definition.id()));
             seen.add(definition.id());
+        }
+    }
+
+    /** 校验角色 id 统一为小写字母、数字加下划线：外部插件与配置按原样匹配，区分大小写。 */
+    @Test
+    public void roleIdsAreLowerSnakeCase() {
+        for (RoleLoader.Definition definition : loader().defaultDefinitions()) {
+            assertTrue("角色 id 必须是小写字母、数字加下划线: " + definition.id(),
+                    definition.id().matches("[a-z][a-z0-9]*(_[a-z0-9]+)*"));
+        }
+    }
+
+    /** 校验定义表的 id 与构造器建出的角色 id 一致：两处各写一份，注册表以构造器的为准。 */
+    @Test
+    public void definitionIdMatchesTheBuiltRole() {
+        for (RoleLoader.Definition definition : loader().defaultDefinitions()) {
+            assertEquals("定义表的 id 与构造器的角色 id 不一致: " + definition.id(),
+                    definition.id(), definition.builder().get().build().getId());
         }
     }
 }

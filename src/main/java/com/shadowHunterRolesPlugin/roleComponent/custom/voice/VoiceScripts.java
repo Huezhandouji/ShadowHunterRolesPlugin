@@ -15,7 +15,7 @@ public final class VoiceScripts {
     private VoiceScripts() {
     }
 
-    public static final List<String> SCRIPTED_ROLE_IDS = List.of("lin", "tek", "hunter", "sinThorn");
+    public static final List<String> SCRIPTED_ROLE_IDS = List.of("lin", "tek", "hunter", "sin_thorn");
 
     // ===== 角色语音描述符 =====
 
@@ -71,7 +71,7 @@ public final class VoiceScripts {
             case "lin" -> linScript();
             case "tek" -> tekScript();
             case "hunter" -> hunterScript();
-            case "sinThorn" -> sinThornScript();
+            case "sin_thorn" -> sinThornScript();
             default -> null;
         };
     }

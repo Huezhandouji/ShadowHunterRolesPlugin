@@ -37,7 +37,7 @@ public class VoiceScriptsTest {
     /** 四个剧本化语音角色 id 与 {@link VoiceScripts#SCRIPTED_ROLE_IDS} 一致。 */
     @Test
     public void scriptedRoleIdsAreTheFourMissingRoles() {
-        assertEquals(List.of("lin", "tek", "hunter", "sinThorn"), VoiceScripts.SCRIPTED_ROLE_IDS);
+        assertEquals(List.of("lin", "tek", "hunter", "sin_thorn"), VoiceScripts.SCRIPTED_ROLE_IDS);
         for (String roleId : VoiceScripts.SCRIPTED_ROLE_IDS) {
             assertNotNull("缺少角色的台词表：" + roleId, VoiceScripts.scriptFor(roleId));
         }
@@ -80,7 +80,7 @@ public class VoiceScriptsTest {
     @Test
     public void factionToneIsVisibleInTheLines() {
         assertFactionTone("hunter", true, HUMAN_FRAGMENTS);
-        assertFactionTone("sinThorn", true, HUMAN_FRAGMENTS);
+        assertFactionTone("sin_thorn", true, HUMAN_FRAGMENTS);
         assertFactionTone("lin", false, ANTI_HERO_WORDS);
         assertFactionTone("tek", false, ANTI_HERO_WORDS);
     }

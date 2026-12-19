@@ -42,6 +42,6 @@ public class NameplateDisplayWiringTest {
         }
         assertEquals("注册表角色数变了：名下显示覆盖也要同步", 14, checked.size());
         assertTrue("示例角色同样要挂名下显示（框架演示也吃框架）",
-                checked.contains("selfUpdateExample"));
+                checked.contains("self_update_example"));
     }
 }

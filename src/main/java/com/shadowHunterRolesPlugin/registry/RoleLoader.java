@@ -117,11 +117,11 @@ public class RoleLoader {
 
     public List<Definition> defaultDefinitions() {
         return List.of(
-                new Definition("Mikomako", RoleLoader::mikomakoBuilder),
+                new Definition("mikomako", RoleLoader::mikomakoBuilder),
                 new Definition("red", RoleLoader::redBuilder),
-                new Definition("selfUpdateExample", RoleLoader::selfUpdateExampleBuilder),
-                new Definition("Heron", RoleLoader::cangluBuilder),
-                new Definition("sinThorn", RoleLoader::sinThornBuilder),
+                new Definition("self_update_example", RoleLoader::selfUpdateExampleBuilder),
+                new Definition("heron", RoleLoader::cangluBuilder),
+                new Definition("sin_thorn", RoleLoader::sinThornBuilder),
                 new Definition("matina", RoleLoader::matinaBuilder),
                 new Definition("lethe", RoleLoader::letheBuilder),
                 new Definition("tek", RoleLoader::tekBuilder),
@@ -204,7 +204,7 @@ public class RoleLoader {
     private static Role.Builder mikomakoBuilder() {
         Faction faction = Faction.HUNTER;
         // 使用角色自带的须狂命归零机制，关闭默认惩罚
-        return withBuiltIns(new Role.Builder("Mikomako"), faction,
+        return withBuiltIns(new Role.Builder("mikomako"), faction,
                 SanTEComponent.Configuration.DEFAULT.withPunishmentEnabled(false))
                 .displayName(Component.text("梅妻鹤子"))
                 .description(List.of(
@@ -254,7 +254,7 @@ public class RoleLoader {
     private static Role.Builder cangluBuilder(){
         Faction faction = Faction.HUNTER;
 
-        return withBuiltIns(new Role.Builder("Heron"), faction)
+        return withBuiltIns(new Role.Builder("heron"), faction)
                 .displayName(Component.text("Heron"))
                 .description(List.of(
                         Component.text("忧郁创痕"),
@@ -274,7 +274,7 @@ public class RoleLoader {
     private static Role.Builder selfUpdateExampleBuilder() {
         Faction faction = Faction.SHADOW;
 
-        return withBuiltIns(new Role.Builder("selfUpdateExample"), faction)
+        return withBuiltIns(new Role.Builder("self_update_example"), faction)
                 .displayName(Component.text("Self-Update Example"))
                 .description(List.of(
                         Component.text("示例角色：演示「组件可请求重绘」"),
@@ -288,7 +288,7 @@ public class RoleLoader {
     private static Role.Builder sinThornBuilder() {
         Faction faction = Faction.SHADOW;
 
-        return withBuiltIns(new Role.Builder("sinThorn"), faction)
+        return withBuiltIns(new Role.Builder("sin_thorn"), faction)
                 .displayName(Component.text("罪棘"))
                 .description(List.of(
                         Component.text("你负以荆棘，亦负以罪孽"),

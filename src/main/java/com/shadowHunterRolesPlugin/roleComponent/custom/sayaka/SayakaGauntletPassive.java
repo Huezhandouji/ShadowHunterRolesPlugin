@@ -1,8 +1,6 @@
 package com.shadowHunterRolesPlugin.roleComponent.custom.sayaka;
 
-import com.shadowHunterRolesPlugin.core.Faction;
 import com.shadowHunterRolesPlugin.core.ports.ComponentServicesPort;
-import com.shadowHunterRolesPlugin.platform.FactionManager;
 import com.shadowHunterRolesPlugin.roleComponent.base.PassiveSkill;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.EnergyComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.FactionComponent;
@@ -158,7 +156,7 @@ public class SayakaGauntletPassive extends PassiveSkill {
                     List.of(
                             Component.text("失衡爆发：敌人失衡条积满 30 点时立即触发——对目标周围 5 格内所有敌人造成 8 点真实伤害"),
                             Component.text("          目标获得虚弱 1（20 秒）并每秒流失 1 点 SAN 值；爆发期间不再积累失衡，结束后重新积累"),
-                            Component.text("          并为周围 20 格内所有猎影人每秒回复 1 点 SAN 值与 1 点能量（20 秒）"),
+                            Component.text("          并为周围 20 格内同阵营（含自己）每秒回复 1 点 SAN 值与 1 点能量（20 秒）"),
                             Component.text("任意敌人触发失衡爆发时：自身立即回复 60 点能量并获得 1 点笼手充能"),
                             Component.text("          另有 4 枚黑红追踪粒子从敌人身边飞出，抵达自身时才各回复 2 点生命（共 8 点）"),
                             Component.text("笼手充能上限 3 点，每 30 秒自动回复 1 点；actionbar 显示 □/◇/◆ 三槽层数")
@@ -452,7 +450,7 @@ public class SayakaGauntletPassive extends PassiveSkill {
         return point.toLocation(world);
     }
 
-    /** 执行爆发每秒结算，扣除目标 1 点 SanTE 并回复周围 20 格内猎影人（含自己）1 点 SanTE 与 1 点能量。 */
+    /** 执行爆发每秒结算，扣除目标 1 点 SanTE 并回复周围 20 格内与自己同阵营的人（含自己）1 点 SanTE 与 1 点能量。 */
     private void resolveBurstSecond(Player owner, Player victim) {
         World world = victim.getWorld();
         if (sante != null) {
@@ -463,10 +461,13 @@ public class SayakaGauntletPassive extends PassiveSkill {
                 if (ally == null || ally.equals(victim) || ally.isDead() || ally.getHealth() <= 0d) {
                     continue;
                 }
-                if (FactionManager.factionOf(ally.getUniqueId()) != Faction.HUNTER) {
-                    continue;   
+                // 阵营看自己当前的，不看对方角色模板自带的是哪边：外部按队伍改过阵营后，同队的才是友方
+                boolean self = ally.equals(owner);
+                boolean hostile = !self && isHostile(ally);
+                if (!isHealTarget(self, hostile)) {
+                    continue;
                 }
-                if (ally.equals(owner)) {
+                if (self) {
                     if (sante != null) {
                         sante.increase(ALLY_SAN_PER_SEC);
                     }
@@ -690,6 +691,11 @@ public class SayakaGauntletPassive extends PassiveSkill {
             sb.append(unit);
         }
         return sb.toString();
+    }
+
+    /** 判断候选玩家是否接受爆发回复：自己恒回复，其余按自己的阵营判敌对，不敌对（即同阵营）才回复。 */
+    static boolean isHealTarget(boolean self, boolean hostile) {
+        return self || !hostile;
     }
 
     private static boolean isAlive(Player player) {

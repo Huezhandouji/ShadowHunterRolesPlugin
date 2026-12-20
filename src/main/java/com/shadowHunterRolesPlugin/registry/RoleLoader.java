@@ -538,7 +538,7 @@ public class RoleLoader {
                 .description(List.of(
                         Component.text("SACPD 试验部队——失衡爆发核心 / 能量循环"),
                         Component.text("影稳态失衡：攻击积累失衡（上限 30），积满触发爆发——目标周围 5 格内敌人各 8 真伤、虚弱 1、每秒 1 点 SAN 流失（20 秒）"),
-                        Component.text("          爆发期间不再积累；同时为周围 20 格内猎影人每秒回复 1 点 SAN 与 1 点能量"),
+                        Component.text("          爆发期间不再积累；同时为周围 20 格内同阵营（含自己）每秒回复 1 点 SAN 与 1 点能量"),
                         Component.text("笼手：任意敌人爆发时自身立即回 60 能量 / 1 笼手充能；另有 4 枚追踪粒子飞到身边才各回 2 生命"),
                         Component.text("          充能上限 3、每 30 秒回 1；能量上限 100；actionbar 显示 □/◇/◆ 三槽层数"),
                         Component.text("影切【下界合金剑】：丢出切换「拔刀 / 纳刀」；右键消耗全部笼手充能为其注入充能（每次 5 能量）"),

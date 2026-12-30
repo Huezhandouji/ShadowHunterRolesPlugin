@@ -468,7 +468,7 @@ public final class TextUtil {
                 return 1d;
             }
             double phase = (stayFrame % BREATHE_PERIOD_TICKS) / (double) BREATHE_PERIOD_TICKS;
-            double wave = (1d - Math.cos(phase * Math.PI * 2d)) / 2d; 
+            double wave = (1d - Math.cos(phase * Math.PI * 2d)) / 2d;
             return 1d - BREATHE_AMPLITUDE * wave;
         }
 
@@ -478,7 +478,7 @@ public final class TextUtil {
                 return 0d;
             }
             double t = clamp01(frame / (double) frames);
-            double eased = t * t * (3d - 2d * t); 
+            double eased = t * t * (3d - 2d * t);
             return 1d - eased;
         }
 
@@ -488,9 +488,9 @@ public final class TextUtil {
                 return 0d;
             }
             int step = TREMBLE_STEP_FRAMES <= 0 ? 1 : TREMBLE_STEP_FRAMES;
-            int slot = frame / step; 
-            double unit = unitOf(slot, axis + 11, seed); 
-            return (unit * 2d - 1d) * amplitude;         
+            int slot = frame / step;
+            double unit = unitOf(slot, axis + 11, seed);
+            return (unit * 2d - 1d) * amplitude;
         }
 
         /** 按字符下标在亮红到暗红之间线性插值，返回 ARGB 颜色。 */
@@ -566,13 +566,13 @@ public final class TextUtil {
 
         /** 计算单字落地平躺时的固定俯仰角。 */
         public static float scrollLiePitchOf(int index, long seed) {
-            double u = unitOf(Math.max(0, index), 7, seed) * 2d - 1d;  
+            double u = unitOf(Math.max(0, index), 7, seed) * 2d - 1d;
             return SCROLL_LIE_PITCH + (float) (u * SCROLL_LIE_JITTER);
         }
 
         /** 计算单字落地后的固定偏航角。 */
         public static float scrollLieYawOf(int index, long seed) {
-            double u = unitOf(Math.max(0, index), 8, seed) * 2d - 1d;  
+            double u = unitOf(Math.max(0, index), 8, seed) * 2d - 1d;
             return (float) (u * SCROLL_LIE_YAW_JITTER);
         }
 
@@ -720,7 +720,7 @@ public final class TextUtil {
         /** 计算指定轴的位移分量。 */
         public static double translation(Style.InKind kind, double p, int axis, int index, long seed) {
             double progress = clamp01(p);
-            double remaining = 1d - progress; 
+            double remaining = 1d - progress;
 
             return switch (kind) {
                 case TRANSLATE_DOWN -> axis == 1 ? 1.5d * remaining : 0d;
@@ -1081,7 +1081,7 @@ public final class TextUtil {
     /** 将外观配置写入单个字符展示实体，按基色、渐变、泛光与加粗依次叠加。 */
     private static void applyTextAppearance(TextDisplay display, String glyph,
                                             int index, int count, Look look) {
-        int rgb = 0xFFFFFF; 
+        int rgb = 0xFFFFFF;
 
         if (look.gradient()) {
             rgb = look.colorArgb() != 0
@@ -1274,7 +1274,7 @@ public final class TextUtil {
         }
 
         int rollFrame = local - stayEnd;
-        float rest = groundRestOf(instance, index);            
+        float rest = groundRestOf(instance, index);
         rest = (float) -Anim.clampScrollFall(Math.abs(rest));
         int rollTotal = Anim.scrollRollTicksFor(Math.abs(rest));
         if (rollFrame > rollTotal) {
@@ -1448,7 +1448,7 @@ public final class TextUtil {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == ' ') {
-                continue; 
+                continue;
             }
             out.add(String.valueOf(c));
         }
@@ -1466,7 +1466,7 @@ public final class TextUtil {
             return 16;
         }
         if (in == Style.InKind.GROUND_DROP) {
-            return Anim.FALL_FRAMES; 
+            return Anim.FALL_FRAMES;
         }
         return 8;
     }
@@ -1743,7 +1743,7 @@ public final class TextUtil {
             int effSpeed = speed <= 0 ? Anim.SPEED_BASE : speed;
             int gap = gapTicks <= 0 ? SEQUENCE_GAP_TICKS : gapTicks;
             int queued = 0;
-            int cursor = currentTick; 
+            int cursor = currentTick;
             for (String line : lines) {
                 if (line == null || line.isBlank()) {
                     continue;
@@ -1767,7 +1767,7 @@ public final class TextUtil {
                 }
                 queue.remove(i);
                 if (pending.owner == null || !pending.owner.isOnline() || pending.owner.isDead()) {
-                    continue; 
+                    continue;
                 }
                 emitInternal(pending.owner, pending.moment, pending.text, pending.style,
                         pending.look, pending.groundOffset, 1.2d, 2.6d, 1.1d, 2.2d,

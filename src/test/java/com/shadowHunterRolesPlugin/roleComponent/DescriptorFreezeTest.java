@@ -25,7 +25,7 @@ public class DescriptorFreezeTest {
         assertEquals("未装配的描述符不得自报 id", null, spec.getId());
         spec.bindId("bound_id");
         assertEquals("bindId 后 id 必须与注册处同值", "bound_id", spec.getId());
-        spec.bindId("bound_id"); 
+        spec.bindId("bound_id");
         assertEquals("bound_id", spec.getId());
     }
 

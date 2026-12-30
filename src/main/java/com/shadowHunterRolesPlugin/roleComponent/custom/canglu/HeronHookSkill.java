@@ -7,9 +7,11 @@ import com.shadowHunterRolesPlugin.roleComponent.builtin.EnergyComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.FactionComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.SanTEComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.VitalsComponent;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower.Kind;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.hotbar.ChargeState;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -18,8 +20,6 @@ import org.bukkit.Sound;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Transformation;
@@ -30,7 +30,22 @@ import org.joml.Vector3f;
 
 import java.util.UUID;
 
-/** 苍鹭二技能「旋律选取」，双存储勾爪，左键抛出命中敌人或方块后再次释放可拉拽自身并获抗性 IV，附着期间双击蹲下可主动取消。 */
+/**
+ * 旋律选取（青金石，3 号位）：**双存储勾爪**（2026-10-25 重做）。
+ *
+ * <ul>
+ *   <li>左键 / 右键 / Q 均可抛出勾爪（40 格/秒，最远 50 格），命中敌人 8 物理 + 4~6 特殊值</li>
+ *   <li>再次释放 → 以 40 格/秒把自己拉过去，拉拽期间抗性 IV</li>
+ *   <li>命中后最多附着 5 秒；附着期间**冰澜（音澜）只能使用右枪**</li>
+ *   <li>存量 2 个，12 秒恢复一个，每个消耗 10 能量；**命中后才扣存量**；每次释放有 0.1 秒释放间隔
+ *       （回复节拍见 {@link ChargeState}：满仓不计时不扣能、缺能冻结剩余、能量恢复后继续）</li>
+ *   <li>绳索为白色粒子，飞行/附着时微微抛物线，拉拽时绷直</li>
+ *   <li><b>拉拽最长 3 秒</b>（{@value #PULL_MAX_TICKS} 刻）：到点自动脱钩 —— 修 2026-10-30 反馈的
+ *       "被移动目标/墙壁拖成无限拉拽"；</li>
+ *   <li><b>0.15 秒内连按两次蹲下</b>（{@value #DOUBLE_SNEAK_WINDOW_TICKS} 刻）⇒ 主动取消当前勾爪
+ *       （飞行 / 附着 / 拉拽都算），取消拉拽时会把速度清零；</li>
+ * </ul>
+ */
 public class HeronHookSkill extends Skill {
 
     public static final String ID = "cangluMelodySelectionSkill";
@@ -38,17 +53,25 @@ public class HeronHookSkill extends Skill {
     public static final int MAX_CHARGES = 2;
     public static final int CHARGE_TICKS = 240;
     public static final int CHARGE_ENERGY = 10;
-    public static final int COOLDOWN = 10;
+
+    /** 释放间隔（刻）= 0.1 秒（S3：存储技能每次释放的固定间隔，与命中扣存量无关）。 */
+    public static final int RELEASE_COOLDOWN_TICKS = 2;
     public static final double SPEED = 2.0d;
     public static final double MAX_DISTANCE = 50d;
     public static final double HIT_RADIUS = 1.5d;
     public static final int ATTACH_TICKS = 100;
-    public static final double HOOK_DAMAGE = 8d;
+    /** 勾爪物理倍率：旧伤害 8 ⇒ 8/10。 */
+    private static final double HOOK_DAMAGE_RATIO = 0.8d;
+    /** 特殊值区间（需求：4~6）；倍率 0.8~1.2，按 0.2 步长对应旧整数 roll。 */
     public static final int SANTE_MIN = 4;
     public static final int SANTE_MAX = 6;
+    private static final double SPECIAL_RATIO_MIN = 0.8d;
+    private static final double SPECIAL_RATIO_MAX = 1.2d;
 
+    /** 拉拽的最长时间（刻）= 3 秒：超时自动脱钩，防止被移动目标/卡墙拖到无限久（2026-10-30 修复）。 */
     public static final int PULL_MAX_TICKS = 60;
 
+    /** 双击蹲下的判定窗口（刻）= 0.15 秒：两次"蹲下按下"的间隔在此之内 ⇒ 取消当前勾爪。 */
     public static final int DOUBLE_SNEAK_WINDOW_TICKS = 3;
 
     private enum Mode {IDLE, FLYING, ATTACHED, PULLING}
@@ -68,20 +91,44 @@ public class HeronHookSkill extends Skill {
     private double flown;
     private int attachTicks;
     private UUID stuckEntity;
-    private int charges = MAX_CHARGES;
-    private int chargeTimer;
+
+    /**
+     * 存储状态机（S3/S4）：存量、12 秒回复 CD、缺能停滞冻结、满则停、释放（命中）消费 1 个。
+     * <p>旧实现是私有 {@code charges}/{@code chargeTimer}，缺能会丢掉整整一个周期；
+     * 改由 {@link ChargeState} 承担后，缺能只是冻结剩余、能量恢复就继续。
+     */
+    private final ChargeState chargeState = new ChargeState(MAX_CHARGES, CHARGE_TICKS, CHARGE_ENERGY, true);
+
+    /** {@link ChargeState} 的能量面：读当前 / 尝试扣（与其它角色的存储共用同一状态机）。 */
+    private final ChargeState.EnergyPort energyPort = new ChargeState.EnergyPort() {
+        @Override
+        public int current() {
+            return energy == null ? 0 : energy.current();
+        }
+
+        @Override
+        public boolean tryConsume(int amount) {
+            return energy != null && energy.tryConsume(amount);
+        }
+    };
+
     private int phase;
     private com.shadowHunterRolesPlugin.roleComponent.builtin.HotbarRenderComponent render;
     private int redFlash;
     private Location pullTarget;
     private boolean chargeSpent;
-    private boolean hitGlow;
 
+    /** 本次拉拽已经持续的刻数（只在 {@link Mode#PULLING} 有意义；到 {@value #PULL_MAX_TICKS} 脱钩）。 */
     private int pullTicks;
 
+    /** 上一刻是否按着蹲下（用来取"按下沿"）。 */
     private boolean wasSneaking;
 
+    /** 上次蹲下按下的相位（{@link #phase}）；-1 = 还没按过 / 已消费。 */
     private int lastSneakPressPhase = -1;
+
+    /** 同一 tick 的去重（可放置物品右键会补发一个 LEFT_CLICK ⇒ 一次输入只认一次）。 */
+    private int lastTriggerTick = Integer.MIN_VALUE;
 
     public HeronHookSkill(String id, ComponentServicesPort services, Specification specification) {
         super(id, services, specification);
@@ -94,12 +141,16 @@ public class HeronHookSkill extends Skill {
                     Component.text("旋律选取"),
                     java.util.List.of(
                             Component.text("抛出勾爪（40 格/秒，最远 50 格）"),
-                            Component.text("命中敌人：8 物理 + 4~6 特殊值"),
+                            Component.text("命中敌人：")
+                                    .append(AttackPower.damageText("8 物理", Kind.PHYSICAL, HOOK_DAMAGE_RATIO))
+                                    .append(Component.text(" + "))
+                                    .append(AttackPower.damageText("4~6 特殊值", Kind.SPECIAL,
+                                            SPECIAL_RATIO_MIN, SPECIAL_RATIO_MAX)),
                             Component.text("再次释放把自己拉过去（抗性 IV）"),
-                            Component.text("双存储，12 秒恢复一个（10 能量；缺能则不恢复）"),
+                            Component.text("双存储，12 秒恢复一个（10 能量；缺能则冻结）"),
                             Component.text("附着期间只能使用右枪")
                     ),
-                    COOLDOWN,
+                    RELEASE_COOLDOWN_TICKS,
                     0,
                     Material.LAPIS_LAZULI
             );
@@ -135,9 +186,24 @@ public class HeronHookSkill extends Skill {
     @Override
     public void onCast(CastSignal signal) {
         Player player = svc().self().player();
-        if (player == null || signal.trigger() != CastTrigger.RIGHT_CLICK || !canUse()) {
+        if (player == null) {
             return;
         }
+        int triggerTick = Bukkit.getCurrentTick();
+        if (lastTriggerTick != Integer.MIN_VALUE && triggerTick - lastTriggerTick <= 1) {
+            return;     // 同一次右键可能补发 LEFT_CLICK ⇒ 同一 tick 只认一次
+        }
+        lastTriggerTick = triggerTick;
+        //S3/S10：冷却中 / 被沉默眩晕 ⇒ 真的不能放；存量只在"抛出新勾爪"时需要，
+        //"已附着后再次释放拉拽"属二段释放，不占存量。
+        if (isCoolingDown() || !canUse()) {
+            return;
+        }
+        if (mode == Mode.IDLE && !chargeState.hasCharge()) {
+            return;
+        }
+        //S3：每次释放固定 0.1 秒释放间隔；存量只在命中时扣（见 spendCharge）
+        startCooldown(RELEASE_COOLDOWN_TICKS);
         if (mode == Mode.ATTACHED) {
             startPull(player);
         } else if (mode == Mode.IDLE) {
@@ -146,15 +212,12 @@ public class HeronHookSkill extends Skill {
     }
 
     private void launch(Player player) {
-        if (charges <= 0) {
-            return;
-        }
         chargeSpent = false;
-        hitGlow = false;
         Vector look = player.getEyeLocation().getDirection().normalize();
         Vector right = look.clone().crossProduct(new Vector(0, 1, 0));
         if(right.lengthSquared() < 1e-6){ right = new Vector(1, 0, 0); }
         right.normalize();
+        //勾爪由**左手**发射（左手腹部高度，避免挡视野）
         hookPos = anchor(player).add(look.clone().multiply(0.8d));
         dir = look;
         mode = Mode.FLYING;
@@ -176,6 +239,7 @@ public class HeronHookSkill extends Skill {
         display.setRotation(player.getLocation().getYaw(), 0f);
         display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
                 new Vector3f(0.45f), new Quaternionf(new AxisAngle4f((float) Math.PI / 4f, 0, 0, 1))));
+        //第二把：与第一把 90° 错开（两把镐交错）
         display2 = (ItemDisplay) player.getWorld().spawnEntity(hookPos, org.bukkit.entity.EntityType.ITEM_DISPLAY);
         display2.setItemStack(new ItemStack(Material.DIAMOND_PICKAXE));
         display2.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
@@ -198,7 +262,10 @@ public class HeronHookSkill extends Skill {
             return;
         }
         phase++;
-        advanceChargeRegen();
+        //S3：每刻推进存储状态机（满则停 / 缺能冻结剩余 / 到点扣 10 能量 +1）
+        chargeState.tick(energy == null ? 0 : energy.current(), energyPort);
+        //★ 双击蹲下取消（2026-10-30）：只在"有勾爪"时判定。
+        //  空闲期蹲下只是潜行移动键，不参与任何逻辑，也不留基准相位。
         if (mode == Mode.IDLE) {
             wasSneaking = player.isSneaking();
             lastSneakPressPhase = -1;
@@ -213,31 +280,19 @@ public class HeronHookSkill extends Skill {
             default -> {
             }
         }
-        if (charges < MAX_CHARGES && phase % 2 == 0) {
+        //★ 存储回复倒计时不是冷却（框架不会为它逐刻重绘）⇒ 回复中 / 停滞时自己请求重绘。
+        //  改动存量（命中 / 回复成功）时另有一次 syncItem，保证"跳一格"也立刻可见。
+        if (chargeState.refilling() || chargeState.stalled()) {
             syncItem();
         }
     }
 
-    /** 推进双存储回复计时，满仓时不计时也不耗能，能量不足时跳过本拍。 */
-    private void advanceChargeRegen() {
-        if (charges >= MAX_CHARGES) {
-            chargeTimer = 0;
-            return;
-        }
-        if (++chargeTimer < CHARGE_TICKS) {
-            return;
-        }
-        chargeTimer = 0;
-        int available = energy != null ? energy.current() : 0;
-        if (!shouldRegenCharge(charges, MAX_CHARGES, available)) {
-            return;
-        }
-        if (energy.tryConsume(CHARGE_ENERGY)) {
-            charges++;
-            syncItem();
-        }
-    }
-
+    /**
+     * **是否应当消耗能量回复一次存量**（**纯函数**，口径与 {@link ChargeState} 的回复条件一致）：
+     * 未满仓 **且** 能量够付一次存储费。
+     * <p>生产路径已改由 {@link ChargeState} 承担（满则停、缺能冻结剩余、到点扣费 +1）；
+     * 保留该纯函数是因为本角色的离线测试 {@code HeronMechanicsTest} 仍在钉住同一口径。
+     */
     public static boolean shouldRegenCharge(int charges, int maxCharges, int energy) {
         return charges < maxCharges && energy >= CHARGE_ENERGY;
     }
@@ -276,6 +331,7 @@ public class HeronHookSkill extends Skill {
         display.teleport(hookPos);
         if (display2 != null && display2.isValid()) { display2.teleport(hookPos); }
         rope(player, hookPos, 0.5d, false);
+        //每 0.25 秒一闪
         if (phase % 5 == 0) {
             player.getWorld().spawnParticle(Particle.DUST, hookPos, 8, 0.08d, 0.08d, 0.08d, 0d,
                     new Particle.DustOptions(Color.fromRGB(160, 220, 255), 1.2f));
@@ -308,6 +364,7 @@ public class HeronHookSkill extends Skill {
     private void startPull(Player player) {
         mode = Mode.PULLING;
         pullTicks = 0;
+        //拉拽终点：命中实体 ⇒ 实体脚下；命中方块 ⇒ 找一个能站人的位置（不往地里拉）
         Player target = stuckEntity == null ? null : org.bukkit.Bukkit.getPlayer(stuckEntity);
         pullTarget = (target != null && target.isOnline() && !target.isDead())
                 ? target.getLocation().clone()
@@ -320,6 +377,7 @@ public class HeronHookSkill extends Skill {
             clearHook();
             return;
         }
+        //★ 最长拉拽 3 秒：任何原因（目标移动 / 卡墙 / 速度被清）导致拉不到，都到点脱钩
         if (shouldAbortPull(++pullTicks)) {
             timeOutPull(player);
             return;
@@ -329,7 +387,13 @@ public class HeronHookSkill extends Skill {
         Vector delta = aim.toVector().subtract(player.getEyeLocation().toVector());
         double distance = delta.length();
         if (distance <= 1.6d) {
+            //落点再做一次安全检查：脚/头两格可站立，否则往上找
             Location landing = safeStand(dest);
+            //★★ `Player#teleport(Location)` 会把**视角**一起写成该 Location 的 yaw/pitch，
+            //   而 safeStand() 造出来的是 `new Location(world, x, y, z)`（yaw=0 / pitch=0）；
+            //   命中实体时 pullTarget 还是**目标**的 Location（yaw = 对方朝向）。
+            //   ⇒ 到位瞬间角色会"突然转一下视角"（转向正南 / 转向敌人的朝向）。
+            //   修法：把落点的朝向显式改成玩家**当前**朝向再做传送，位置变、视角不变。
             Location view = player.getLocation();
             landing.setYaw(view.getYaw());
             landing.setPitch(view.getPitch());
@@ -347,6 +411,7 @@ public class HeronHookSkill extends Skill {
         buff.applyPotionEffect(PotionEffectType.RESISTANCE, 20, 3, true, false);
     }
 
+    /** 从给定点向上找一个"两格空气 + 脚下实心"的落脚点，避免拉进地面卡住。 */
     private Location safeStand(Location at) {
         org.bukkit.World world = at.getWorld();
         int bx = at.getBlockX();
@@ -377,10 +442,11 @@ public class HeronHookSkill extends Skill {
     }
 
     private void hit(Player player, Player victim, Location at) {
-        vitals.physicalDamage(victim, player, HOOK_DAMAGE);
+        vitals.physicalDamage(victim, player, AttackPower.physical(player, HOOK_DAMAGE_RATIO));
+        int specialRoll = java.util.concurrent.ThreadLocalRandom.current()
+                .nextInt(SANTE_MAX - SANTE_MIN + 1);
         sante.decreaseSanTE(victim.getUniqueId(),
-                SANTE_MIN + java.util.concurrent.ThreadLocalRandom.current()
-                        .nextInt(SANTE_MAX - SANTE_MIN + 1));
+                AttackPower.special(player, SPECIAL_RATIO_MIN + specialRoll * 0.2d));
         stuckEntity = victim.getUniqueId();
         hookPos = victim.getLocation().add(0d, 0.9d, 0d);
         spendCharge();
@@ -393,6 +459,7 @@ public class HeronHookSkill extends Skill {
         player.getWorld().spawnParticle(Particle.CRIT, at, 8, 0.2d, 0.2d, 0.2d, 0.1d);
     }
 
+    /** 勾爪锚点：左手侧、腹部高度，离视线足够低，不挡视野。 */
     private Location anchor(Player player) {
         Vector look = player.getEyeLocation().getDirection().setY(0);
         if (look.lengthSquared() < 1e-6) { look = new Vector(0, 0, 1); }
@@ -405,6 +472,7 @@ public class HeronHookSkill extends Skill {
                 .add(look.multiply(0.3d));
     }
 
+    /** 绳索：飞行时向下垂的抛物线，附着后绷直；{@code red} = 命中瞬间的红闪。 */
     private void rope(Player player, Location point, double sag, boolean red) {
         Location from = anchor(player);
         Vector delta = point.toVector().subtract(from.toVector());
@@ -419,29 +487,38 @@ public class HeronHookSkill extends Skill {
         }
     }
 
+    /** 命中（实体或方块）才扣一层，每次投掷最多扣一次。 */
     private void spendCharge() {
         if (chargeSpent) {
             return;
         }
         chargeSpent = true;
-        hitGlow = true;
-        if (charges > 0) {
-            charges--;
+        if (chargeState.tryConsumeCharge()) {
             syncItem();
         }
     }
 
-    /** 判断两次按下蹲下是否落在双击取消窗口内。 */
+    /**
+     * **双击蹲下的判定窗口**（纯函数）：两次"蹲下按下"的相位差 &lt;= {@value #DOUBLE_SNEAK_WINDOW_TICKS}
+     * 刻（0.15 秒）⇒ 算双击。
+     * <p>抽成纯函数的理由同存量闸门：0.15 秒是手感参数，写错不会报错、只会变成
+     * "几乎触发不了"或"一蹲就断"。第二刻必须严格晚于第一刻（同一刻不可能按两次）。
+     */
     public static boolean withinDoubleSneakWindow(int firstPressPhase, int secondPressPhase) {
         return secondPressPhase > firstPressPhase
                 && secondPressPhase - firstPressPhase <= DOUBLE_SNEAK_WINDOW_TICKS;
     }
 
-    /** 判断累计拉拽刻数是否已达到 3 秒上限。 */
+    /** **拉拽超时判定**（纯函数）：累计拉拽刻数达到 {@value #PULL_MAX_TICKS}（3 秒）⇒ 该脱钩了。 */
     public static boolean shouldAbortPull(int pullTicks) {
         return pullTicks >= PULL_MAX_TICKS;
     }
 
+    /**
+     * 检测"双击蹲下"：只在**按下沿**（false → true）计数；窗口外的一次按下只刷新基准。
+     * <p>为什么轮询而不是挂事件：本仓先例 {@code RavenAirMobilityPassive} 的输入也是每 tick 读
+     * {@link Player#isSneaking()}（组件不自挂监听器，输入统一走 update 节拍）。
+     */
     private boolean detectDoubleSneak(Player player) {
         boolean sneaking = player.isSneaking();
         boolean pressed = sneaking && !wasSneaking;
@@ -457,6 +534,7 @@ public class HeronHookSkill extends Skill {
         return false;
     }
 
+    /** 双击蹲下取消勾爪：主动取消拉拽时把速度清零（否则会带着拉拽速度继续飞出去）。 */
     private void cancelHookByDoubleSneak(Player player) {
         boolean pulling = mode == Mode.PULLING;
         clearHook();
@@ -467,6 +545,7 @@ public class HeronHookSkill extends Skill {
         player.getWorld().playSound(player.getLocation(), Sound.ITEM_TRIDENT_RETURN, 0.7f, 1.5f);
     }
 
+    /** 拉拽 3 秒超时：脱钩 + 掐掉剩余速度，避免"卡墙后一直悬空被拖"。 */
     private void timeOutPull(Player player) {
         clearHook();
         player.setVelocity(new Vector(0, 0, 0));
@@ -474,6 +553,7 @@ public class HeronHookSkill extends Skill {
         player.getWorld().playSound(player.getLocation(), Sound.BLOCK_CHAIN_BREAK, 0.8f, 0.9f);
     }
 
+    /** 是否有勾爪正附着（音澜据此禁用左枪）。 */
     public boolean isAttached() {
         return mode == Mode.ATTACHED;
     }
@@ -494,45 +574,38 @@ public class HeronHookSkill extends Skill {
         mode = Mode.IDLE;
     }
 
+    // ───────── 物品画法（基类统一；角色只给存储读数） ─────────
+
+    /** 存量 {@code X/2}（基类画成"技能名 + X/X + CD"；缺能/停滞由基类画灰 + ENERGYLACK）。 */
     @Override
-    public ItemStack buildItem() {
-        ItemStack stack = super.buildItem();
-        String skillId = null;
-        ItemMeta baseMeta = stack.getItemMeta();
-        if (baseMeta != null) {
-            skillId = baseMeta.getPersistentDataContainer()
-                    .get(Skill.Utils.SKILL_KEY, PersistentDataType.STRING);
-        }
-        String name = "旋律选取";
-        if (charges <= 0) {
-            stack.setType(Material.STRUCTURE_VOID);
-            stack.setAmount(1);
-        }
-        ItemMeta meta = stack.getItemMeta();
-        if (meta == null) {
-            return stack;
-        }
-        Component display = Component.text(name,
-                        hitGlow ? NamedTextColor.RED : NamedTextColor.AQUA)
-                .decorate(TextDecoration.BOLD)
-                .append(Component.text("  " + charges + "/" + MAX_CHARGES, NamedTextColor.WHITE));
-        if (charges < MAX_CHARGES) {
-            int available = energy != null ? energy.current() : 0;
-            if (!shouldRegenCharge(charges, MAX_CHARGES, available)) {
-                display = display.append(Component.text("  缺能", NamedTextColor.RED));
-            } else {
-                double remain = Math.max(0d, CHARGE_TICKS - chargeTimer) / 20d;
-                display = display.append(Component.text(
-                        "  " + String.format(java.util.Locale.ROOT, "%.1f", remain) + "s", NamedTextColor.GRAY));
-            }
-        }
-        meta.displayName(display);
-        if (charges <= 0 && skillId != null) {
-            meta.getPersistentDataContainer().set(Skill.Utils.SKILL_KEY, PersistentDataType.STRING, skillId);
-        }
-        meta.setEnchantmentGlintOverride(hitGlow);
-        stack.setItemMeta(meta);
-        return stack;
+    protected int displayCount() {
+        return chargeState.count();
+    }
+
+    @Override
+    protected int displayMax() {
+        return MAX_CHARGES;
+    }
+
+    /**
+     * **物品栏角标 = 当前存量**（用户 2026-11-14 需求：二技能物品数量显示存了几个勾爪）。
+     * <p>{@code 0} 个时也回 1（Minecraft 物品数量 0 不可见且会消失；名字里的 {@code 0/2}
+     * 仍由 {@link #displayCount()} 负责说明）。
+     */
+    @Override
+    protected int displayStackAmount() {
+        return Math.max(1, chargeState.count());
+    }
+
+    @Override
+    protected int refillRemainingTicks() {
+        //满仓不显示 CD；回复中显示剩余刻（缺能时被 ChargeState 冻结在原值）
+        return chargeState.refilling() ? chargeState.refillRemaining() : -1;
+    }
+
+    @Override
+    protected boolean refillStalled() {
+        return chargeState.stalled();
     }
 
     private void syncItem() {
@@ -543,7 +616,7 @@ public class HeronHookSkill extends Skill {
 
     @Override
     protected boolean canUse() {
-        return buff == null || buff.canUseMainWeapon();
+        return buff == null || buff.canCastSkill();
     }
 
     @Override

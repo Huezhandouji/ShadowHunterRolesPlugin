@@ -64,9 +64,9 @@ public class ResistMechanicsTest {
     @Test
     public void passiveConstants() {
         assertEquals(999, ResistStrugglePassive.MAX_SECONDS);
-        assertEquals(200, ResistStrugglePassive.COMBAT_IDLE_TICKS);   
-        assertEquals(2, ResistStrugglePassive.DECAY_INTERVAL_TICKS);  
-        assertEquals(4, ResistStrugglePassive.CD_ACCEL_TICKS);        
+        assertEquals(200, ResistStrugglePassive.COMBAT_IDLE_TICKS);
+        assertEquals(2, ResistStrugglePassive.DECAY_INTERVAL_TICKS);
+        assertEquals(4, ResistStrugglePassive.CD_ACCEL_TICKS);
         assertEquals(8, ResistStrugglePassive.MAX_ORBIT_PARTICLES);
         assertEquals(3, ResistStrugglePassive.SWORD_QI_SPECIAL_MIN);
         assertEquals(6, ResistStrugglePassive.SWORD_QI_SPECIAL_MAX);
@@ -88,7 +88,7 @@ public class ResistMechanicsTest {
 
     @Test
     public void roarNumbers() {
-        assertEquals(200, ResistRoarSkill.COOLDOWN_TICKS);   
+        assertEquals(200, ResistRoarSkill.COOLDOWN_TICKS);
         assertEquals(6.0d, ResistRoarSkill.RADIUS, 1.0E-9d);
         assertEquals(5.0d, ResistRoarSkill.PHYSICAL, 1.0E-9d);
         assertEquals(3.0d, ResistRoarSkill.KNOCKBACK, 1.0E-9d);
@@ -98,7 +98,7 @@ public class ResistMechanicsTest {
 
     @Test
     public void conquestNumbers() {
-        assertEquals(300, ResistConquestSkill.COOLDOWN_TICKS);   
+        assertEquals(300, ResistConquestSkill.COOLDOWN_TICKS);
         assertEquals("0.5 秒引导", 10, ResistConquestSkill.CHANNEL_TICKS);
         assertEquals("0.4 秒间隔", 8, ResistConquestSkill.GAP_1_TICKS);
         assertEquals("0.7 秒间隔", 14, ResistConquestSkill.GAP_2_TICKS);
@@ -107,15 +107,15 @@ public class ResistMechanicsTest {
         assertEquals(1.5d, ResistConquestSkill.MULT_FIRST, 1.0E-9d);
         assertEquals(2.0d, ResistConquestSkill.MULT_FINAL, 1.0E-9d);
         assertEquals(2.0d, ResistConquestSkill.KNOCKBACK, 1.0E-9d);
-        assertEquals(2, ResistConquestSkill.SLAM_TICKS);          
+        assertEquals(2, ResistConquestSkill.SLAM_TICKS);
         assertEquals("80 格/秒 = 4 格/刻", 4.0d, ResistConquestSkill.SLAM_VELOCITY, 1.0E-9d);
         assertEquals(3, ResistConquestSkill.BATTLE_ADD);
-        assertEquals(20, ResistConquestSkill.SPEED_REWARD_TICKS); 
+        assertEquals(20, ResistConquestSkill.SPEED_REWARD_TICKS);
     }
 
     @Test
     public void rampageNumbers() {
-        assertEquals(800, ResistRampageSkill.COOLDOWN_TICKS);   
+        assertEquals(800, ResistRampageSkill.COOLDOWN_TICKS);
         assertEquals("0.8 秒引导", 16, ResistRampageSkill.CHANNEL_TICKS);
         assertEquals("25 格/秒 = 1.25 格/刻", 1.25d, ResistRampageSkill.DASH_STEP, 1.0E-9d);
         assertEquals(30d, ResistRampageSkill.DASH_DISTANCE, 1.0E-9d);

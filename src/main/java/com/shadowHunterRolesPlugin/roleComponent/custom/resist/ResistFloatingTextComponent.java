@@ -167,7 +167,7 @@ public class ResistFloatingTextComponent extends FloatingTextComponent {
 
     @Override
     protected int idleJitterTicks() {
-        return 0;       
+        return 0;
     }
 
     @Override

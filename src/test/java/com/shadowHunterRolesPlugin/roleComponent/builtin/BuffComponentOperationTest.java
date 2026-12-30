@@ -38,7 +38,7 @@ public class BuffComponentOperationTest {
         private final Map<BuffType, Integer> ticks = new LinkedHashMap<>();
 
         StubBuffManager() {
-            super(null, null, null); 
+            super(null, null, null);
         }
 
         @Override
@@ -290,7 +290,7 @@ public class BuffComponentOperationTest {
 
         @Override
         BuffComponent targetOf(Player target) {
-            return target == victimToken ? victim : null;   
+            return target == victimToken ? victim : null;
         }
 
         @Override
@@ -301,7 +301,7 @@ public class BuffComponentOperationTest {
             if ("roleless".equals(name)) {
                 return rolelessToken;
             }
-            return null;                                    
+            return null;
         }
     }
 

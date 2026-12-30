@@ -41,21 +41,21 @@ public class TextAnimGroundSmashTest {
     public void fallProgressAcceleratesNotLinear() {
         double mid = TextUtil.Anim.fallProgress(6, 12);
         assertTrue("中点应显著小于 0.5（重力加速），实际 = " + mid, mid < 0.5d);
-        assertEquals(0.25d, mid, 1e-9); 
+        assertEquals(0.25d, mid, 1e-9);
     }
 
     @Test
     public void fallProgressClampsAndHandlesBadFrames() {
-        assertEquals(0d, TextUtil.Anim.fallProgress(-5, 12), EPS);   
-        assertEquals(1d, TextUtil.Anim.fallProgress(99, 12), EPS);   
-        assertEquals(1d, TextUtil.Anim.fallProgress(3, 0), EPS);     
+        assertEquals(0d, TextUtil.Anim.fallProgress(-5, 12), EPS);
+        assertEquals(1d, TextUtil.Anim.fallProgress(99, 12), EPS);
+        assertEquals(1d, TextUtil.Anim.fallProgress(3, 0), EPS);
         assertEquals(1d, TextUtil.Anim.fallProgress(3, -1), EPS);
     }
 
     @Test
     public void fallFramesScalesWithHeightButIsCapped() {
-        assertEquals(4, TextUtil.Anim.fallFramesFor(0d));       
-        assertEquals(6, TextUtil.Anim.fallFramesFor(6d));       
+        assertEquals(4, TextUtil.Anim.fallFramesFor(0d));
+        assertEquals(6, TextUtil.Anim.fallFramesFor(6d));
         int capped = TextUtil.Anim.fallFramesFor(TextUtil.Anim.MAX_FALL_HEIGHT);
         assertEquals(capped, TextUtil.Anim.fallFramesFor(1000d));
         assertEquals(capped, TextUtil.Anim.fallFramesFor(Double.MAX_VALUE));
@@ -66,7 +66,7 @@ public class TextAnimGroundSmashTest {
     @Test
     public void impactScaleYIsSquashedAtQuarterAndBouncesAfter() {
         int frames = TextUtil.Anim.IMPACT_FRAMES;
-        assertEquals(1d, TextUtil.Anim.impactScaleY(0, frames), EPS); 
+        assertEquals(1d, TextUtil.Anim.impactScaleY(0, frames), EPS);
 
         double squashed = TextUtil.Anim.impactScaleY(Math.round(frames * 0.25f), frames);
         assertEquals("四分之一处应压到谷底", TextUtil.Anim.IMPACT_SQUASH_Y, squashed, 1e-6);
@@ -79,7 +79,7 @@ public class TextAnimGroundSmashTest {
         assertTrue("回弹不该超过名义上限 " + TextUtil.Anim.IMPACT_BOUNCE_Y,
                 peak <= TextUtil.Anim.IMPACT_BOUNCE_Y + 1e-9);
 
-        assertEquals(1d, TextUtil.Anim.impactScaleY(frames, frames), EPS); 
+        assertEquals(1d, TextUtil.Anim.impactScaleY(frames, frames), EPS);
     }
 
     @Test
@@ -180,7 +180,7 @@ public class TextAnimGroundSmashTest {
         AtomicInteger probes = new AtomicInteger();
         int ground = TextUtil.Anim.groundLevelY(70, -64, 70, y -> {
             probes.incrementAndGet();
-            return y == 70; 
+            return y == 70;
         });
         assertEquals("起点那格必须被跳过 ⇒ 回退到 fallback", 70, ground);
         assertTrue("不该探测起点本身之外的判断次数异常", probes.get() > 0);
@@ -193,9 +193,9 @@ public class TextAnimGroundSmashTest {
 
     @Test
     public void groundLevelHandlesDegenerateInputs() {
-        assertEquals(7, TextUtil.Anim.groundLevelY(0, 10, 7, y -> true));   
-        assertEquals(7, TextUtil.Anim.groundLevelY(10, 10, 7, y -> true));  
-        assertEquals(7, TextUtil.Anim.groundLevelY(70, -64, 7, null));      
+        assertEquals(7, TextUtil.Anim.groundLevelY(0, 10, 7, y -> true));
+        assertEquals(7, TextUtil.Anim.groundLevelY(10, 10, 7, y -> true));
+        assertEquals(7, TextUtil.Anim.groundLevelY(70, -64, 7, null));
     }
 
     @Test
@@ -209,8 +209,8 @@ public class TextAnimGroundSmashTest {
     public void yAtCanDescendBelowZeroToAGroundRest() {
         double drop = 8.5d;
         double rest = -1.5d;
-        assertEquals(drop, TextUtil.Anim.yAt(drop, rest, 0, 12), EPS);   
-        assertEquals(rest, TextUtil.Anim.yAt(drop, rest, 12, 12), EPS); 
+        assertEquals(drop, TextUtil.Anim.yAt(drop, rest, 0, 12), EPS);
+        assertEquals(rest, TextUtil.Anim.yAt(drop, rest, 12, 12), EPS);
         double mid = TextUtil.Anim.yAt(drop, rest, 6, 12);
         assertTrue("中点应落在 (rest, drop) 之间，实际 = " + mid, mid < drop && mid > rest);
     }
@@ -219,8 +219,8 @@ public class TextAnimGroundSmashTest {
     public void fallDistanceAccountsForGroundRest() {
         double drop = 7d;
         double rest = -2d;
-        int correct = TextUtil.Anim.fallFramesFor(drop - rest); 
-        int wrong = TextUtil.Anim.fallFramesFor(drop);          
+        int correct = TextUtil.Anim.fallFramesFor(drop - rest);
+        int wrong = TextUtil.Anim.fallFramesFor(drop);
         assertTrue("把落点算进去后帧数应更多（掉得更从容）", correct > wrong);
     }
 
@@ -235,7 +235,7 @@ public class TextAnimGroundSmashTest {
         java.util.function.IntPredicate floorAt63 = y -> y == 63;
         int floorY = TextUtil.Anim.groundLevelY(100, -64, 100, floorAt63);
         assertEquals(63, floorY);
-        assertEquals(64, floorY + 1); 
+        assertEquals(64, floorY + 1);
     }
 
     @Test
@@ -248,8 +248,8 @@ public class TextAnimGroundSmashTest {
 
     @Test
     public void yAtInterpolatesBetweenStartAndGround() {
-        assertEquals(10d, TextUtil.Anim.yAt(10d, 0d, 0, 12), EPS);    
-        assertEquals(0d, TextUtil.Anim.yAt(10d, 0d, 12, 12), EPS);    
+        assertEquals(10d, TextUtil.Anim.yAt(10d, 0d, 0, 12), EPS);
+        assertEquals(0d, TextUtil.Anim.yAt(10d, 0d, 12, 12), EPS);
         double mid = TextUtil.Anim.yAt(10d, 0d, 6, 12);
         assertTrue("加速下落中点应在 5.0 之上，实际 = " + mid, mid > 5d);
     }

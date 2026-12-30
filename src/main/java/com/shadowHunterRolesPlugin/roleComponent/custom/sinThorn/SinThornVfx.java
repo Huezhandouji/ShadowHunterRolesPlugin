@@ -98,7 +98,7 @@ public final class SinThornVfx {
         }
         for (int i = 0; i <= points; i++) {
             double t = (double) i / points;
-            double angle = phase + t * Math.PI * 4d;   
+            double angle = phase + t * Math.PI * 4d;
             double y = t * height;
             Location at = base.clone().add(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
             world.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, JUDGMENT_PURPLE);
@@ -111,13 +111,13 @@ public final class SinThornVfx {
             return;
         }
         double[][] outline = {
-                {-0.55, 0.00}, {0.55, 0.00},          
+                {-0.55, 0.00}, {0.55, 0.00},
                 {0.50, 0.30}, {-0.50, 0.30},
                 {0.42, 0.70}, {-0.42, 0.70},
                 {0.32, 1.10}, {-0.32, 1.10},
                 {0.22, 1.50}, {-0.22, 1.50},
                 {0.12, 1.90}, {-0.12, 1.90},
-                {0.00, 2.30}                          
+                {0.00, 2.30}
         };
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);

@@ -45,9 +45,9 @@ public final class ResistSwordSlam {
         if (world == null || target == null) {
             return null;
         }
-        Location base = target.clone();      
+        Location base = target.clone();
         Location spawn = base.clone().add(0d, 7.0d, 0d);
-        spawn.setYaw(0f);                    
+        spawn.setYaw(0f);
         spawn.setPitch(0f);
         ItemDisplay display = (ItemDisplay) world.spawnEntity(spawn, EntityType.ITEM_DISPLAY);
         display.setItemStack(new ItemStack(Material.IRON_SWORD));
@@ -79,7 +79,7 @@ public final class ResistSwordSlam {
         double y;
         if (age <= fallTicks) {
             double t = age / (double) fallTicks;
-            y = 7.0d - 4.0d * t;    
+            y = 7.0d - 4.0d * t;
         } else {
             y = 3.0d;
         }

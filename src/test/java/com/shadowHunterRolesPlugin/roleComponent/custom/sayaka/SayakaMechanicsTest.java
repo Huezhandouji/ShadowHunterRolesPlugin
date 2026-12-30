@@ -28,17 +28,17 @@ public class SayakaMechanicsTest {
         assertEquals(2, SayakaBladeMainWeapon.MELEE_IMBALANCE);
         assertEquals(1.0d, SayakaBladeMainWeapon.BURST_HIT_HEAL, 1.0E-9d);
         assertEquals("2026-10-17 需求 6：主武器 CD 0.1 秒", 2, SayakaBladeMainWeapon.MELEE_COOLDOWN_TICKS);
-        assertEquals(6, SayakaBladeMainWeapon.SHEATHE_PREP_TICKS);      
+        assertEquals(6, SayakaBladeMainWeapon.SHEATHE_PREP_TICKS);
         assertEquals("居合蓄力条与现实居合同长 0.3 秒", 6, SayakaBladeMainWeapon.IAI_CHARGE_TICKS);
         assertEquals("蓄力音每 2 刻一响", 2, SayakaBladeMainWeapon.IAI_CHARGE_SOUND_STEP_TICKS);
         assertEquals("纳刀期间 = 缓慢 IV（amplifier 3，不再是定身 255）", 3,
                 SayakaBladeMainWeapon.SHEATHE_SLOW_AMPLIFIER);
         assertEquals("居合内部闸门 0.4 秒", 8, SayakaBladeMainWeapon.IAI_COOLDOWN_TICKS);
-        assertEquals(8.0d, SayakaBladeMainWeapon.IAI_RANGE, 1.0E-9d);   
+        assertEquals(8.0d, SayakaBladeMainWeapon.IAI_RANGE, 1.0E-9d);
         assertEquals(8.0d, SayakaBladeMainWeapon.IAI_PHYSICAL, 1.0E-9d);
         assertEquals(5, SayakaBladeMainWeapon.IAI_IMBALANCE);
-        assertEquals(5, SayakaBladeMainWeapon.CHARGE_ENERGY_COST);      
-        assertEquals(20, SayakaBladeMainWeapon.IMMUNE_TICKS);           
+        assertEquals(5, SayakaBladeMainWeapon.CHARGE_ENERGY_COST);
+        assertEquals(20, SayakaBladeMainWeapon.IMMUNE_TICKS);
     }
 
     /** 校验居合蓄力进度与三档递增提示音节拍。 */
@@ -114,7 +114,7 @@ public class SayakaMechanicsTest {
         assertFalse("侧向 1.7 超界", SayakaBladeMainWeapon.insideIaiCorridor(1.7d, 0d, 4d, 0d, 0d, 1d));
 
         double s = Math.sqrt(0.5d);
-        double high = 4d * Math.sqrt(2d);   
+        double high = 4d * Math.sqrt(2d);
         assertTrue("抬头后能打到 8 格内的高处敌人",
                 SayakaBladeMainWeapon.insideIaiCorridor(0d, high, high, 0d, s, s));
         assertFalse("水平瞄准时打不到 5 格高处（旧口径会误判为命中）",
@@ -199,17 +199,17 @@ public class SayakaMechanicsTest {
                 new Location(null, 0d, 0d, 0d), new Location(null, 3d, 9d, 4d)), 1.0E-9d);
 
         assertEquals(6, SayakaGrenadeSkill.AMMO_MAX);
-        assertEquals(200, SayakaGrenadeSkill.AMMO_REGEN_TICKS);   
+        assertEquals(200, SayakaGrenadeSkill.AMMO_REGEN_TICKS);
         assertEquals(6, SayakaGrenadeSkill.FIRE_ENERGY_COST);
-        assertEquals(16, SayakaGrenadeSkill.FIRE_INTERVAL_TICKS); 
+        assertEquals(16, SayakaGrenadeSkill.FIRE_INTERVAL_TICKS);
         assertEquals(5.0d, SayakaGrenadeSkill.EXPLODE_PHYSICAL, 1.0E-9d);
         assertEquals(5.0d, SayakaGrenadeSkill.EXPLODE_RADIUS, 1.0E-9d);
-        assertEquals(100, SayakaGrenadeSkill.FIELD_TICKS);        
+        assertEquals(100, SayakaGrenadeSkill.FIELD_TICKS);
         assertEquals(1.0d, SayakaGrenadeSkill.FIELD_TRUE_PER_PULSE, 1.0E-9d);
         assertEquals(2, SayakaGrenadeSkill.FIELD_IMBALANCE_PER_PULSE);
-        assertEquals(1, SayakaGrenadeSkill.FIELD_SLOW_AMPLIFIER); 
-        assertEquals(3, SayakaGrenadeSkill.SELF_SPEED_AMPLIFIER); 
-        assertEquals(0, SayakaGrenadeSkill.SELF_REGEN_AMPLIFIER); 
+        assertEquals(1, SayakaGrenadeSkill.FIELD_SLOW_AMPLIFIER);
+        assertEquals(3, SayakaGrenadeSkill.SELF_SPEED_AMPLIFIER);
+        assertEquals(0, SayakaGrenadeSkill.SELF_REGEN_AMPLIFIER);
         assertEquals(4.5d, SayakaGrenadeSkill.RECOIL_PITCH_DEGREES, 1.0E-9d);
         assertEquals(6, SayakaGrenadeSkill.RECOIL_TICKS);
         assertEquals("发射当刻满抬升（保持期不衰减，归位是另一拍）", 4.5d,
@@ -260,14 +260,14 @@ public class SayakaMechanicsTest {
         assertTrue(SayakaBladeStormSkill.inRadius(12.0d * 12.0d, 12.0d));
 
         assertEquals(3, SayakaBladeStormSkill.STAGES);
-        assertEquals(20, SayakaBladeStormSkill.STAGE_INTERVAL_TICKS);  
+        assertEquals(20, SayakaBladeStormSkill.STAGE_INTERVAL_TICKS);
         assertEquals(15.0d, SayakaBladeStormSkill.STAGE_PHYSICAL, 1.0E-9d);
         assertEquals(10, SayakaBladeStormSkill.STAGE_IMBALANCE);
         assertEquals(5.0d, SayakaBladeStormSkill.BURST_BONUS_TRUE, 1.0E-9d);
         assertEquals(12.0d, SayakaBladeStormSkill.FINAL_RADIUS, 1.0E-9d);
-        assertEquals(200, SayakaBladeStormSkill.FINAL_DARKNESS_TICKS); 
+        assertEquals(200, SayakaBladeStormSkill.FINAL_DARKNESS_TICKS);
         assertEquals(4.0d, SayakaBladeStormSkill.FORWARD_STEP, 1.0E-9d);
-        assertEquals(1, SayakaBladeStormSkill.RESISTANCE_AMPLIFIER);   
+        assertEquals(1, SayakaBladeStormSkill.RESISTANCE_AMPLIFIER);
         assertEquals("冷却 60 秒", 1200, SayakaBladeStormSkill.COOLDOWN_TICKS);
         assertEquals("消耗 30 能量", 30, SayakaBladeStormSkill.ENERGY_COST);
     }
@@ -278,10 +278,10 @@ public class SayakaMechanicsTest {
     @Test
     public void gauntletAndBurstNumbers() {
         assertEquals(3, SayakaGauntletPassive.MAX_CHARGES);
-        assertEquals(600, SayakaGauntletPassive.CHARGE_REGEN_TICKS);   
+        assertEquals(600, SayakaGauntletPassive.CHARGE_REGEN_TICKS);
         assertEquals(100, SayakaGauntletPassive.ENERGY_CAP);
         assertEquals(8.0d, SayakaGauntletPassive.BURST_TRUE_DAMAGE, 1.0E-9d);
-        assertEquals(400, SayakaGauntletPassive.BURST_WEAKNESS_TICKS); 
+        assertEquals(400, SayakaGauntletPassive.BURST_WEAKNESS_TICKS);
         assertEquals(60, SayakaGauntletPassive.BURST_REWARD_ENERGY);
         assertEquals(8.0d, SayakaGauntletPassive.BURST_REWARD_HEAL, 1.0E-9d);
         assertEquals(1, SayakaGauntletPassive.BURST_REWARD_CHARGE);

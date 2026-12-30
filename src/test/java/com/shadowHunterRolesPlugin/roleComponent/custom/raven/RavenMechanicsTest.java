@@ -426,7 +426,7 @@ public class RavenMechanicsTest {
 
     @Test
     public void 耐久表达弹药_满弹不掉耐久空仓掉到极限() {
-        int max = 465;      
+        int max = 465;
         assertEquals("满弹 ⇒ 伤害 0（耐久条满）", 0, RavenRevolverMainWeapon.ammoDamage(6, 6, max));
         assertEquals("空仓 ⇒ 伤害 = 上限 − 1（取上限会被当成已损坏）",
                 max - 1, RavenRevolverMainWeapon.ammoDamage(0, 6, max));
@@ -633,7 +633,7 @@ public class RavenMechanicsTest {
 
     @Test
     public void 筋斗_落点高度门限是跃起后高度减三() {
-        double apex = 76d;      
+        double apex = 76d;
         assertTrue("顶面 70（低于 73）⇒ 可以落",
                 RavenSomersaultSkill.isLandable(70d, apex));
         assertTrue("顶面刚好 72.9 ⇒ 可以落",

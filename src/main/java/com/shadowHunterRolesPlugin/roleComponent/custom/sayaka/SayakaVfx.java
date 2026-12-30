@@ -177,9 +177,9 @@ public final class SayakaVfx {
         }
         double p = clamp01(progress);
         Location center = at.clone().add(0d, IAI_CHARGE_HEIGHT, 0d);
-        int arms = 2 + (int) Math.round(p * 2);          
-        double radius = 0.7d - 0.2d * p;                 
-        int perArm = 1 + (int) Math.round(p);            
+        int arms = 2 + (int) Math.round(p * 2);
+        double radius = 0.7d - 0.2d * p;
+        int perArm = 1 + (int) Math.round(p);
         for (int arm = 0; arm < arms; arm++) {
             double base = phase * 0.26d + arm * (2d * Math.PI / arms);
             for (int i = 0; i < perArm; i++) {

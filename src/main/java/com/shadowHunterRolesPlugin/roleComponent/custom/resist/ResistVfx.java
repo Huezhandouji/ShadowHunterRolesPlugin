@@ -73,8 +73,8 @@ public final class ResistVfx {
         int points = 7;
         double span = 2.6d;
         for (int i = 0; i < points; i++) {
-            double k = (i / (double) (points - 1)) - 0.5d;      
-            double bend = -Math.abs(k) * 0.5d;                   
+            double k = (i / (double) (points - 1)) - 0.5d;
+            double bend = -Math.abs(k) * 0.5d;
             Location p = body.clone().add(side.clone().multiply(k * span));
             p.add(0d, bend, 0d);
             world.spawnParticle(Particle.POOF, p, 1, 0d, 0d, 0d, 0d);
@@ -438,8 +438,8 @@ public final class ResistVfx {
         int n = Math.max(0, Math.min(count, 8));
         for (int i = 0; i < n; i++) {
             double a = phase * 0.045d + i * (Math.PI * 2d / Math.max(1, n));
-            double r = 0.95d + 0.05d * i;          
-            double y = 0.70d + 0.11d * i;          
+            double r = 0.95d + 0.05d * i;
+            double y = 0.70d + 0.11d * i;
             Location p = center.clone().add(Math.cos(a) * r, y, Math.sin(a) * r);
             world.spawnParticle(Particle.CRIT, p, 1, 0d, 0d, 0d, 0d);
             if (i % 3 == 0) {

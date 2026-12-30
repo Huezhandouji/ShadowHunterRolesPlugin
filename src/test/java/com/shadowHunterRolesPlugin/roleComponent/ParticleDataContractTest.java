@@ -90,7 +90,7 @@ public class ParticleDataContractTest {
 
             int close = matchingClose(src, open);
             if (close < 0) {
-                continue; 
+                continue;
             }
             String call = src.substring(open, close + 1);
 
@@ -145,7 +145,7 @@ public class ParticleDataContractTest {
     private List<String> splitTopLevelArgs(String call) {
         List<String> out = new ArrayList<>();
         int depth = 0;
-        int start = 1; 
+        int start = 1;
         for (int i = 1; i < call.length() - 1; i++) {
             char c = call.charAt(i);
             if (c == '(' || c == '[' || c == '{') {
@@ -186,7 +186,7 @@ public class ParticleDataContractTest {
         try {
             return Particle.valueOf(name);
         } catch (IllegalArgumentException notAConstant) {
-            return null; 
+            return null;
         }
     }
 

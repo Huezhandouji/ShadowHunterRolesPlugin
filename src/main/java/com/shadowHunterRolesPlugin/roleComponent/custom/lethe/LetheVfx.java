@@ -225,7 +225,7 @@ public final class LetheVfx {
         Location base = at.clone();
         int points = 36;
         for (int i = 0; i < points; i++) {
-            double t = i / (double) (points - 1);        
+            double t = i / (double) (points - 1);
             double rr = 1.9d * (1d - t);
             double y = 2.3d * (1d - t) - 0.1d;
             double a = t * Math.PI * 4d;

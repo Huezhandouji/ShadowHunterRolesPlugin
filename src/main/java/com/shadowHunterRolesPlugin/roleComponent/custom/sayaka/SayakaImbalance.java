@@ -248,7 +248,7 @@ public final class SayakaImbalance {
         }
         int idle = nowTick - lastStackTick;
         if (idle < DECAY_IDLE_TICKS) {
-            return current;     
+            return current;
         }
         int steps = 1 + (idle - DECAY_IDLE_TICKS) / DECAY_INTERVAL_TICKS;
         return Math.max(0, current - steps);

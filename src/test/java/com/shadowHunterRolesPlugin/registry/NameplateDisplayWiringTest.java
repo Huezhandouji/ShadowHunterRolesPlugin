@@ -13,7 +13,12 @@ import java.util.logging.Logger;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-/** 校验注册表中每个世界观角色都装配了名下属性显示组件。 */
+/**
+ * **名下属性显示的装配闸门**（2026-10-31 需求：增加名下血量显示和 SAN/TE 显示）。
+ *
+ * <p>显示组件是"纯叶子"（只依赖内建、不被任何技能要求）：漏注册**不会**让角色装配失败，
+ * 只会安静地少一层表现 ⇒ 必须由本测试钉住"注册表里每个世界观角色都恰好挂一个"。
+ */
 public class NameplateDisplayWiringTest {
 
     @BeforeClass
@@ -40,7 +45,7 @@ public class NameplateDisplayWiringTest {
                     role.missingRequiredDependencies().isEmpty());
             checked.add(roleId);
         }
-        assertEquals("注册表角色数变了：名下显示覆盖也要同步", 14, checked.size());
+        assertEquals("注册表角色数变了：名下显示覆盖也要同步", 16, checked.size());
         assertTrue("示例角色同样要挂名下显示（框架演示也吃框架）",
                 checked.contains("self_update_example"));
     }

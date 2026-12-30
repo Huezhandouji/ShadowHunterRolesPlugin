@@ -8,6 +8,8 @@ import com.shadowHunterRolesPlugin.roleComponent.builtin.BuffComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.FactionComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.SanTEComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.TaskComponent;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower.Kind;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -22,15 +24,30 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** 「红」二技能「烟血震慑」，引导 0.8 秒（缓慢 II 且禁跳）后对半径 10 格内敌人造成 10 到 13 点特殊值伤害、3 秒黑暗与缓慢 I，并立即结算 6 层流血。 */
+/**
+ * 二技能：**烟血震慑**（红石粉）。
+ *
+ * <ul>
+ *   <li>引导 0.8 秒（16 刻）：缓慢 II、不可跳跃；</li>
+ *   <li>随后 r=10：10~13 点特殊值伤害 + 黑暗 3 秒 + 缓慢 I 3 秒；</li>
+ *   <li>同时快速结算范围内每个敌人 **6 层流血**（不足则按现有层数结算）；</li>
+ *   <li>CD 10 秒。</li>
+ * </ul>
+ *
+ * <p>表现：引导期用红/白/少量黑勾勒 r=10 范围，内部翻涌药水粒子；释放时女巫笑 + 药水破裂 + 幻翼叫声。
+ */
 public class RedEvilShockSkill extends Skill {
 
+    /** 本组件的登记 id。 */
     public static final String ID = "red_evil_shock_skill";
 
     public static final int CHANNEL_TICKS = 16;
     public static final double RADIUS = 10d;
+    /** 特殊值区间（需求：10~13）；倍率 2.0~2.6，按 0.2 步长对应旧整数 roll。 */
     public static final int SANTE_MIN = 10;
     public static final int SANTE_MAX = 13;
+    private static final double SPECIAL_RATIO_MIN = 2.0d;
+    private static final double SPECIAL_RATIO_MAX = 2.6d;
     public static final int DARKNESS_TICKS = 60;
     public static final int SLOW_TICKS = 60;
     public static final int SETTLE_STACKS = 6;
@@ -55,6 +72,7 @@ public class RedEvilShockSkill extends Skill {
         super(id, services, specification);
     }
 
+    /** 描述符。 */
     public static final class Specification extends Skill.Specification<RedEvilShockSkill> {
 
         public Specification() {
@@ -62,7 +80,10 @@ public class RedEvilShockSkill extends Skill {
                     Component.text("烟血震慑"),
                     List.of(
                             Component.text("引导 0.8 秒（缓慢 II、不可跳跃）"),
-                            Component.text("r=10：10~13 特殊值 + 黑暗 3 秒 + 缓慢 I 3 秒"),
+                            Component.text("r=10：")
+                                    .append(AttackPower.damageText("10~13 特殊值", Kind.SPECIAL,
+                                            SPECIAL_RATIO_MIN, SPECIAL_RATIO_MAX))
+                                    .append(Component.text(" + 黑暗 3 秒 + 缓慢 I 3 秒")),
                             Component.text("结算范围内每个敌人 6 层流血")
                     ),
                     COOLDOWN,
@@ -107,8 +128,8 @@ public class RedEvilShockSkill extends Skill {
             return;
         }
         channeling = true;
-        startCooldown();
-
+        //★ 2026-11-14：冷却移到引导结束（release）后启动 —— 引导期间快捷栏显示「引导中」，
+        //  而不是被"冷却中"分支抢先画成冷却。语义也更贴合"技能完全后进入 CD"。
         buff.applyPotionEffect(PotionEffectType.SLOWNESS, CHANNEL_TICKS + 6, 1, true, false);
         applyNoJump(caster);
         RedFx.shockChannel(caster);
@@ -134,14 +155,17 @@ public class RedEvilShockSkill extends Skill {
         if (caster == null || !caster.isOnline() || caster.isDead()) {
             return;
         }
+        //★ 引导完成、技能真正结束：从这里才开始冷却
+        startCooldown();
         Location center = caster.getLocation();
         List<Player> victims = new ArrayList<>();
         for (Player victim : center.getNearbyPlayers(RADIUS)) {
             if (victim == null || victim.equals(caster) || !faction.isHostileTo(victim.getUniqueId())) {
                 continue;
             }
-            int amount = SANTE_MIN + ThreadLocalRandom.current().nextInt(SANTE_MAX - SANTE_MIN + 1);
-            sante.decreaseSanTE(victim.getUniqueId(), amount);
+            int specialRoll = ThreadLocalRandom.current().nextInt(SANTE_MAX - SANTE_MIN + 1);
+            sante.decreaseSanTE(victim.getUniqueId(),
+                    AttackPower.special(caster, SPECIAL_RATIO_MIN + specialRoll * 0.2d));
             buff.applyPotionEffectTo(victim, PotionEffectType.DARKNESS, DARKNESS_TICKS, 0, true, false);
             buff.applyPotionEffectTo(victim, PotionEffectType.SLOWNESS, SLOW_TICKS, 0, true, false);
             bleed.requestResolve(victim.getUniqueId(), SETTLE_STACKS);
@@ -158,11 +182,9 @@ public class RedEvilShockSkill extends Skill {
         }
     }
 
+    /** S11：走统一加速入口（剩余冷却减 1 秒，UI 同步标橙）。 */
     private void refundCooldown() {
-        int remaining = remainingCooldownTicks();
-        if (remaining > 0) {
-            startCooldown(Math.max(0, remaining - RedBleedPassive.FRUGAL_CD_REFUND));
-        }
+        refundCooldownTicks(RedBleedPassive.FRUGAL_CD_REFUND);
     }
 
     private void cancelChannel() {
@@ -204,6 +226,15 @@ public class RedEvilShockSkill extends Skill {
     protected boolean canUse() {
         return buff != null && buff.canCastSkill() && !channeling
                 && (thrust == null || !thrust.isCasting());
+    }
+
+    /**
+     * **引导中**（2026-11-14 用户补充）：从按下到 16 刻引导结束，快捷栏显示青色「引导中」，
+     * 而不是屏障 DISABLE。硬禁（沉默 / 眩晕）时返回 {@code false}，仍然画屏障。
+     */
+    @Override
+    public boolean isChannelling() {
+        return channeling && buff != null && buff.canCastSkill();
     }
 
     @Override

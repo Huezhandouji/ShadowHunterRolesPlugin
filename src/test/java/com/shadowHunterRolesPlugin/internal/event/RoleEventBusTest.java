@@ -91,15 +91,15 @@ public class RoleEventBusTest {
         });
         bus.subscribe(RoleEvent.class, event -> {
             log.add("second");
-            early.unsubscribe();                                       
-            bus.subscribe(RoleEvent.class, e -> log.add("newcomer"));  
+            early.unsubscribe();
+            bus.subscribe(RoleEvent.class, e -> log.add("newcomer"));
         });
 
-        bus.publish(new RoleSetEvent(uuid, "mikomako"));   
-        bus.publish(new RoleSetEvent(uuid, "red"));        
+        bus.publish(new RoleSetEvent(uuid, "mikomako"));
+        bus.publish(new RoleSetEvent(uuid, "red"));
 
         assertEquals(List.of("early", "second", "second", "newcomer"), log);
-        assertEquals(1, earlySink.size());                 
+        assertEquals(1, earlySink.size());
     }
 
     /** 单个处理器抛出异常或错误时隔离故障，不影响其余订阅者。 */
@@ -128,13 +128,13 @@ public class RoleEventBusTest {
 
         bus.publish(new RoleSetEvent(uuid, "mikomako"));
         token.unsubscribe();
-        token.unsubscribe();                                        
+        token.unsubscribe();
         assertTrue(token.isUnsubscribed());
         bus.publish(new RoleClearEvent(uuid, "mikomako"));
 
         assertEquals(1, received.size());
 
-        bus.subscribe(Event.class, received::add);                  
+        bus.subscribe(Event.class, received::add);
         bus.publish(new RoleDeathEvent(uuid, "mikomako"));
         assertEquals(2, received.size());
     }

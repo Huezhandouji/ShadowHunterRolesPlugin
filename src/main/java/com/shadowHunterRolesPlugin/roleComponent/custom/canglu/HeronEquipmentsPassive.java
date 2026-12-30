@@ -3,6 +3,8 @@ package com.shadowHunterRolesPlugin.roleComponent.custom.canglu;
 import com.shadowHunterRolesPlugin.core.ports.ComponentServicesPort;
 import com.shadowHunterRolesPlugin.platform.KeyFactory;
 import com.shadowHunterRolesPlugin.roleComponent.base.PassiveSkill;
+import com.shadowHunterRolesPlugin.roleComponent.base.EquipmentPassive;
+import com.shadowHunterRolesPlugin.roleComponent.base.EquipmentPassive;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -18,7 +20,12 @@ import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
 
-/** 苍鹭被动装备组件，发放四件不可损坏的专属护甲并在停用时按 PDC 标记只回收自身装备。 */
+/**
+ * 苍鹭四件套（2026-10-25）：残歌 / 遗志 / 呼唤 / 走梦。
+ *
+ * <p>残歌（青色皮革帽·弹射物保护 V + 保护 I）、遗志（青色皮革衣·保护 II）、
+ * 呼唤（钻石腿·弹射物保护 V + 保护 I）、走梦（钻石靴·摔落保护 X + 保护 I）；不可损坏，PDC 标记只回收自己的。
+ */
 public class HeronEquipmentsPassive extends PassiveSkill {
 
     public static final String ID = "heron_equipments_passive";
@@ -35,9 +42,9 @@ public class HeronEquipmentsPassive extends PassiveSkill {
         public Specification() {
             super(Component.text("苍鹭 · 四件套"),
                     List.of(
-                            Component.text("残歌：青色皮革帽 · 弹射物保护 V"),
-                            Component.text("遗志：青色皮革衣 · 保护 I"),
-                            Component.text("呼唤：钻石护腿 · 弹射物保护 V"),
+                            Component.text("残歌：青色皮革帽 · 弹射物保护 V + 保护 I"),
+                            Component.text("遗志：青色皮革衣 · 保护 II"),
+                            Component.text("呼唤：钻石护腿 · 弹射物保护 V + 保护 I"),
                             Component.text("走梦：钻石靴 · 摔落保护 X")
                     ));
         }
@@ -54,10 +61,13 @@ public class HeronEquipmentsPassive extends PassiveSkill {
         if (player == null) {
             return;
         }
-        player.getInventory().setHelmet(item(Material.LEATHER_HELMET, "残歌", CYAN, Enchantment.PROJECTILE_PROTECTION, 5));
-        player.getInventory().setChestplate(item(Material.LEATHER_CHESTPLATE, "遗志", CYAN, Enchantment.PROTECTION, 1));
-        player.getInventory().setLeggings(item(Material.DIAMOND_LEGGINGS, "呼唤", null, Enchantment.PROJECTILE_PROTECTION, 5));
-        player.getInventory().setBoots(item(Material.DIAMOND_BOOTS, "走梦", null, Enchantment.FEATHER_FALLING, 10));
+        player.getInventory().setHelmet(EquipmentPassive.withProtection(
+                item(Material.LEATHER_HELMET, "残歌", CYAN, Enchantment.PROJECTILE_PROTECTION, 5), 1));
+        player.getInventory().setChestplate(item(Material.LEATHER_CHESTPLATE, "遗志", CYAN, Enchantment.PROTECTION, 2));
+        player.getInventory().setLeggings(EquipmentPassive.withProtection(
+                item(Material.DIAMOND_LEGGINGS, "呼唤", null, Enchantment.PROJECTILE_PROTECTION, 5), 1));
+        player.getInventory().setBoots(EquipmentPassive.withProtection(
+                item(Material.DIAMOND_BOOTS, "走梦", null, Enchantment.FEATHER_FALLING, 10), 1));
     }
 
     @Override
@@ -100,6 +110,8 @@ public class HeronEquipmentsPassive extends PassiveSkill {
             leather.setColor(color);
         }
         meta.addEnchant(enchantment, level, true);
+        //2026-10-31 统一规则：角色装备一律附带绑定诅咒 I（唯一写入点 = EquipmentPassive）
+        EquipmentPassive.applyBindingCurse(meta);
         meta.setUnbreakable(true);
         meta.getPersistentDataContainer().set(GEAR_KEY, PersistentDataType.BYTE, (byte) 1);
         stack.setItemMeta(meta);

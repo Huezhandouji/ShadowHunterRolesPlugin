@@ -165,6 +165,12 @@ public class SkillListener implements Listener {
         RoleComponent component = instance.componentRegistry().getById(skillId);
         if(!(component instanceof ActiveComponent active)) return false;
         if(active.isCoolingDown()) return false;
+        //★ S10：显示 DISABLE 就必须真的放不出来（沉默/眩晕/引导/生效/被禁用统一走 canUse 闸门）
+        if(!active.isUsageAllowed()){
+            RoleComponent render = instance.componentRegistry().getById(HotbarRenderComponent.ID);
+            if(render instanceof HotbarRenderComponent hotbar) hotbar.markDirty();
+            return false;
+        }
         instance.invokeComponentHook(component, "onCast", () -> active.onCast(new CastSignal(trigger)));
         RoleComponent render = instance.componentRegistry().getById(HotbarRenderComponent.ID);
         if(render instanceof HotbarRenderComponent hotbar) hotbar.markDirty();

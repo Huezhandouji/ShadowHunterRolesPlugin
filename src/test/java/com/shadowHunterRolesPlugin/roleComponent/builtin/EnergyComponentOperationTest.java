@@ -156,8 +156,8 @@ public class EnergyComponentOperationTest {
         energy.addListener(energy, second);
 
         assertEquals("添加两条监听", 2, energy.listenerCount());
-        energy.set(40);                 
-        energy.set(500);                
+        energy.set(40);
+        energy.set(500);
 
         assertEquals("第一条收到两次", 2, first.seen.size());
         assertEquals("第一条载荷 = 100→40", 100, first.seen.get(0).previous());

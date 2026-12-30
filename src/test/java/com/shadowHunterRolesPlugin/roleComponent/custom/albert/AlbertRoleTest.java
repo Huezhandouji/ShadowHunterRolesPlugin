@@ -137,8 +137,8 @@ public class AlbertRoleTest {
     @Test
     public void weaponConstantsMatchSpec() {
         assertEquals(6, AlbertMainWeapon.MAGAZINE_SIZE);
-        assertEquals(2, AlbertMainWeapon.SHOT_INTERVAL_TICKS);   
-        assertEquals(100, AlbertMainWeapon.AMMO_REGEN_TICKS);    
+        assertEquals(2, AlbertMainWeapon.SHOT_INTERVAL_TICKS);
+        assertEquals(100, AlbertMainWeapon.AMMO_REGEN_TICKS);
         assertEquals(2, AlbertMainWeapon.AMMO_REGEN_ENERGY_COST);
         assertEquals(3, AlbertMainWeapon.MELEE_SANTE_MIN);
         assertEquals(6, AlbertMainWeapon.MELEE_SANTE_MAX);
@@ -180,23 +180,23 @@ public class AlbertRoleTest {
     @Test
     public void droneConstantsMatchSpec() {
         assertEquals(4, AlbertDroneSystem.MAX_DRONES);
-        assertEquals(120, AlbertDroneSystem.LAUNCH_INTERVAL_TICKS);   
-        assertEquals(14, AlbertDroneSystem.LAUNCH_GATE_TICKS);        
-        assertEquals(40, AlbertDroneSystem.OUTBOUND_TIMEOUT_TICKS);   
+        assertEquals(120, AlbertDroneSystem.LAUNCH_INTERVAL_TICKS);
+        assertEquals(14, AlbertDroneSystem.LAUNCH_GATE_TICKS);
+        assertEquals(40, AlbertDroneSystem.OUTBOUND_TIMEOUT_TICKS);
         assertEquals(3.0d, AlbertDroneSystem.ATTACK_RADIUS, 1e-9);
-        assertEquals(0.75d, AlbertDroneSystem.SPEED_PER_TICK, 1e-9);  
+        assertEquals(0.75d, AlbertDroneSystem.SPEED_PER_TICK, 1e-9);
         assertEquals("集火窗口 10 秒", 200, AlbertDroneSystem.FOCUS_WINDOW_TICKS);
         assertEquals("集火期内出击超时放宽到 10 秒", 200, AlbertDroneSystem.FOCUS_OUTBOUND_TIMEOUT_TICKS);
         assertEquals(255, AlbertDroneSystem.SHIELD_RESISTANCE_AMPLIFIER);
-        assertEquals(5, AlbertDroneSystem.SHIELD_SPEED_AMPLIFIER);    
-        assertEquals(40, AlbertDroneSystem.SHIELD_SPEED_TICKS);       
+        assertEquals(5, AlbertDroneSystem.SHIELD_SPEED_AMPLIFIER);
+        assertEquals(40, AlbertDroneSystem.SHIELD_SPEED_TICKS);
     }
 
     /** 校验自杀式无人机引信与爆炸半径常量。 */
     @Test
     public void kamikazeConstantsMatchSpec() {
-        assertEquals(60, AlbertDroneSystem.KAMIKAZE_CHARGE_TICKS);    
-        assertEquals(20, AlbertDroneSystem.KAMIKAZE_FUSE_TICKS);      
+        assertEquals(60, AlbertDroneSystem.KAMIKAZE_CHARGE_TICKS);
+        assertEquals(20, AlbertDroneSystem.KAMIKAZE_FUSE_TICKS);
         assertEquals(7.0d, AlbertDroneSystem.KAMIKAZE_BLAST_RADIUS, 1e-9);
         assertEquals(10d, AlbertDroneSystem.KAMIKAZE_SOUL_DAMAGE, 1e-9);
         assertEquals(10, AlbertDroneSystem.KAMIKAZE_SANTE_DAMAGE);
@@ -207,11 +207,11 @@ public class AlbertRoleTest {
     @Test
     public void sentryAndDecoyConstantsMatchSpec() {
         assertEquals(10.0d, AlbertDroneSystem.SENTRY_RADIUS, 1e-9);
-        assertEquals(0, AlbertDroneSystem.SENTRY_SLOWNESS_AMPLIFIER);  
-        assertEquals(80, AlbertDroneSystem.DECOY_LIFETIME_TICKS);      
+        assertEquals(0, AlbertDroneSystem.SENTRY_SLOWNESS_AMPLIFIER);
+        assertEquals(80, AlbertDroneSystem.DECOY_LIFETIME_TICKS);
         assertEquals(4.0d, AlbertDroneSystem.DECOY_TRIGGER_RADIUS, 1e-9);
         assertEquals(10d, AlbertDroneSystem.DECOY_PHYSICAL_DAMAGE, 1e-9);
-        assertEquals(2, AlbertDroneSystem.DECOY_SLOWNESS_AMPLIFIER);   
+        assertEquals(2, AlbertDroneSystem.DECOY_SLOWNESS_AMPLIFIER);
         assertEquals(3, AlbertDroneSystem.DECOY_SANTE_MIN);
         assertEquals(10, AlbertDroneSystem.DECOY_SANTE_MAX);
     }
@@ -220,10 +220,10 @@ public class AlbertRoleTest {
     @Test
     public void thrustConstantsMatchSpec() {
         assertEquals(2, AlbertThrustSkill.MAX_CHARGES);
-        assertEquals(160, AlbertThrustSkill.CHARGE_REGEN_TICKS);       
+        assertEquals(160, AlbertThrustSkill.CHARGE_REGEN_TICKS);
         assertEquals(6, AlbertThrustSkill.CHARGE_REGEN_ENERGY_COST);
         assertEquals(8.0d, AlbertThrustSkill.DASH_DISTANCE, 1e-9);
-        assertEquals(3, AlbertThrustSkill.DASH_RESISTANCE_AMPLIFIER);  
+        assertEquals(3, AlbertThrustSkill.DASH_RESISTANCE_AMPLIFIER);
         assertEquals("两次释放之间 0.5 秒", 10, AlbertThrustSkill.RELEASE_INTERVAL_TICKS);
         assertEquals("跃起高度 0.5 格", 0.5d, AlbertThrustSkill.DASH_LIFT, 1e-9);
         assertEquals("跃起阶段 3 刻", 3, AlbertThrustSkill.HOP_TICKS);

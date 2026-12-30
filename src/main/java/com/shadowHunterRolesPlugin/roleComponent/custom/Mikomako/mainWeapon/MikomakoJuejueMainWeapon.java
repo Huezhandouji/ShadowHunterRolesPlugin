@@ -9,6 +9,8 @@ import com.shadowHunterRolesPlugin.roleComponent.builtin.FactionComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.HotbarRenderComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.SanTEComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.VitalsComponent;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower.Kind;
 import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoChargeComponent;
 import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoFloatingTextComponent;
 import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoMadness;
@@ -16,11 +18,13 @@ import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoSanDrai
 import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoSound;
 import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoThrowComponent;
 import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.MikomakoVfx;
+import com.shadowHunterRolesPlugin.roleComponent.custom.Mikomako.skill.MikomakoCircleSlashSkill;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Location;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -36,38 +40,76 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** 梅妻鹤子主武器「决爵」，普攻命中扣减自身 SanTE 并联动充能与暴击拉回效果，右键蓄力 0.8 秒后可投掷离手。 */
+/**
+ * 「梅妻鹤子」主武器：**决爵**（模型：钻石锄）。
+ *
+ * <h2>需求逐条</h2>
+ * <ul>
+ *   <li>触及范围 <b>+1</b>（满充能再 <b>+1</b>）；攻速压到 100；</li>
+ *   <li>每次命中：<b>8 物理 + 3~6 特殊值</b>，击退 <b>0.2</b>；普攻 CD <b>0.1 秒</b>；</li>
+ *   <li>充能 ≥1 时：每次命中额外 <b>回复 4 生命</b> + 对触及范围内所有敌人 <b>3 真实伤害</b>；</li>
+ *   <li>右键**蓄力 0.8 秒**（subtitle 显示"蓄力中..."、缓慢 I），松手取消，满 0.8 秒丢出武器；</li>
+ *   <li>每次尝试普攻都在准星前划出红金半圆弧剑气 + 破空声；命中追加敲铁声与清脆音效；</li>
+ *   <li>武器离手期间主武器不可用（图标转红屏障）。</li>
+ * </ul>
+ *
+ * <h2>★★ 口径申报：蓄力用 {@code startUsingItem} 而不是 {@code isHandRaised()} 裸判</h2>
+ * 工程教训（§8）：{@code isHandRaised()} 在"没真正开始使用物品"时不可靠。这里主动
+ * {@code startUsingItem(HAND)} 把状态置起来，每 6 刻续一次（防原版把它清掉），松手即取消；
+ * 前 2 刻不判松手（刚置位时的抖动窗口）。
+ *
+ * <h2>★★ 口径申报：触及范围走物品属性，不动玩家属性</h2>
+ * 用 {@code ENTITY_INTERACTION_RANGE} 的**物品修饰符**：换下武器即自动失效，不需要在
+ * {@code stop()} 里回滚玩家属性（少一处"忘了还原"的静默失效）。
+ */
 public class MikomakoJuejueMainWeapon extends MainWeapon {
 
+    /** 本组件的登记 id。 */
     public static final String ID = "mikomako_mainWeapon_juejue";
 
-    public static final double BASE_PHYSICAL = 8d;
+    /** 物理倍率：旧伤害 8 ⇒ 8/10。 */
+    private static final double PHYSICAL_RATIO = 0.8d;
 
+    /** 特殊值区间（需求：3~6）；倍率 0.6~1.2，按 0.2 步长对应旧整数 roll。 */
     public static final int SANTE_MIN = 3;
     public static final int SANTE_MAX = 6;
+    private static final double SPECIAL_RATIO_MIN = 0.6d;
+    private static final double SPECIAL_RATIO_MAX = 1.2d;
 
+    /** 击退强度（2026-10-31 用户裁定：0.2）。 */
     public static final double KNOCKBACK = 0.2d;
 
+    /** 蓄力时长（刻）—— 需求：0.8 秒。 */
     public static final int CHARGE_TICKS = 16;
 
+    /** 蓄力期间每几刻续一次"正在使用物品"。 */
     public static final int USE_REFRESH_TICKS = 6;
 
+    /** 蓄力 subtitle 刷新间隔（刻）。 */
     public static final int SUBTITLE_INTERVAL_TICKS = 10;
 
+    /** 充能攻击的回复量（需求：4）。 */
     public static final double CHARGED_HEAL = 4d;
 
-    public static final double CHARGED_TRUE_DAMAGE = 3d;
+    /** 充能攻击的范围真实伤害倍率：旧伤害 3 ⇒ 3/10（BASE_ONLY）。 */
+    private static final double CHARGED_TRUE_RATIO = 0.3d;
 
+    /** 充能攻击的范围基准（格）—— 基础触及 3 + 1（武器）+ 满层 1。 */
     public static final double CHARGED_RADIUS_BASE = 4d;
 
+    /** 30 档暴击概率。 */
     public static final double CRIT_CHANCE = 0.20d;
 
+    /** 30 档暴击倍率。 */
     public static final double CRIT_MULTIPLIER = 1.5d;
 
+    /** 40 档拉回概率。 */
     public static final double PULL_CHANCE = 0.15d;
 
+    /** 触及范围修饰符键（★ 静态键：离线测试需装 KeyFactory 桩）。 */
     private static final NamespacedKey REACH_KEY = KeyFactory.Registry.of("mikomako_reach");
 
+    /** 攻速修饰符键。 */
     private static final NamespacedKey ATTACK_SPEED_KEY = KeyFactory.Registry.of("mikomako_attack_speed");
 
     private VitalsComponent vitals;
@@ -77,6 +119,7 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
     private SanTEComponent sante;
     private MikomakoChargeComponent charge;
     private MikomakoThrowComponent throwSystem;
+    private MikomakoCircleSlashSkill circleSlash;
     private MikomakoSanDrainComponent sanDrain;
     private MikomakoFloatingTextComponent voice;
     private HotbarRenderComponent render;
@@ -85,20 +128,29 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
     private int chargeTicks;
     private int lastSubtitleTick;
     private int phase;
+    /** 本刻是否已由空挥（onCast LEFT_CLICK）消费过同一次点击（防止 onCast 先起 CD 把 onAttack 挡掉）。 */
+    private int lastCastTick = Integer.MIN_VALUE;
 
     public MikomakoJuejueMainWeapon(String id, ComponentServicesPort services, Specification specification) {
         super(id, services, specification);
     }
 
+    /** 描述符：名称 / 图标 / 冷却（2 刻 = 0.1 秒）。 */
     public static final class Specification extends MainWeapon.Specification<MikomakoJuejueMainWeapon> {
 
         public Specification() {
             super(
                     Component.text("决爵"),
                     List.of(
-                            Component.text("每次命中：8 物理 + 3~6 特殊值，击退 0.2"),
+                            Component.text("每次命中：")
+                                    .append(AttackPower.damageText("8 物理", Kind.PHYSICAL, PHYSICAL_RATIO))
+                                    .append(Component.text(" + "))
+                                    .append(AttackPower.damageText("3~6 特殊值", Kind.SPECIAL,
+                                            SPECIAL_RATIO_MIN, SPECIAL_RATIO_MAX))
+                                    .append(Component.text("，击退 0.2")),
                             Component.text("每秒耗 5 能量充能（上限 3 层）"),
-                            Component.text("充能攻击：回 4 生命 + 触及范围 3 真伤"),
+                            Component.text("充能攻击：回 4 生命 + 触及范围 ")
+                                    .append(AttackPower.baseOnlyDamageText("3 真伤", Kind.TRUE, CHARGED_TRUE_RATIO)),
                             Component.text("右键蓄力 0.8 秒丢出武器"),
                             Component.text("触及 +1，满充能再 +1")
                     ),
@@ -127,12 +179,13 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         sante = getComponent(SanTEComponent.class);
         charge = getComponent(MikomakoChargeComponent.class);
         throwSystem = getComponent(MikomakoThrowComponent.class);
+        circleSlash = getComponent(MikomakoCircleSlashSkill.class);
         sanDrain = getComponent(MikomakoSanDrainComponent.class);
         voice = getComponent(MikomakoFloatingTextComponent.class);
         render = getComponent(HotbarRenderComponent.class);
     }
 
-    // ===== 物品属性 =====
+    // ───────── 物品：光效 / 触及 / 攻速 ─────────
 
     @Override
     public ItemStack buildItem() {
@@ -157,7 +210,7 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         return stack;
     }
 
-    // ===== 近战攻击 =====
+    // ───────── 攻击 ─────────
 
     @Override
     public void onAttack(AttackSignal signal) {
@@ -166,7 +219,15 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         if (attacker == null || victim == null) {
             return;
         }
-        if (charging || throwSystem.isOut() || isCoolingDown() || !canUse()) {
+        //★ 2026-11-14 修复「连续快速击打时，0 充能后攻击有概率无效」：
+        //  根因 = 消耗最后一层充能的那一击会 startCooldown(2 刻)，紧接着的 0 充能普攻
+        //  落在冷却里被 onAttack 提前 return（原版伤害已被 listener 取消）⇒ 完全无效。
+        //  口径：**充能攻击**才受 CD/同一刻去重约束；0 充能的纯普攻永远结算。
+        int now = Bukkit.getCurrentTick();
+        boolean sameTickCast = now == lastCastTick;
+        boolean charged = charge != null && charge.hasCharge();
+        if (charging || throwSystem.isOut()
+                || (charged && !sameTickCast && isCoolingDown()) || !canUse()) {
             return;
         }
         if (!faction.isHostileTo(victim.getUniqueId())) {
@@ -174,18 +235,24 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         }
 
         int san = sante.current();
+        boolean attackBonus = MikomakoMadness.attackBonus(san);
         boolean crit = MikomakoMadness.critChance(san) && ThreadLocalRandom.current().nextDouble() < CRIT_CHANCE;
         double multiplier = crit ? CRIT_MULTIPLIER : 1d;
 
-        double physical = BASE_PHYSICAL + (MikomakoMadness.attackBonus(san) ? 2d : 0d);
-        int special = SANTE_MIN + ThreadLocalRandom.current().nextInt(SANTE_MAX - SANTE_MIN + 1);
-        if (MikomakoMadness.attackBonus(san)) {
-            special += 1;
-        }
+        // 旧算术：(8 + 2) × 暴击 ⇒ 物理(0.8, 条件加值 2, 动态倍率)
+        vitals.physicalDamage(victim, attacker,
+                AttackPower.physical(attacker, PHYSICAL_RATIO, attackBonus ? 2d : 0d, multiplier), KNOCKBACK);
+        //★ 2026-11-14 用户反馈：0 充能连续普攻时目标仍有受击无敌帧 ⇒ 扣血后**再清一次**
+        //  （damage() 结算后会把 noDamageTicks 设回 20 刻；与 Heron/Tek/Matina 的连打口径一致）
+        victim.setNoDamageTicks(0);
 
-        vitals.physicalDamage(victim, attacker, physical * multiplier, KNOCKBACK);
-        sante.decreaseSanTE(victim.getUniqueId(), (int) Math.round(special * multiplier));
+        // 旧算术：(3~6 + 1) × 暴击 ⇒ 特殊值(0.6~1.2, 条件加值 1, 动态倍率)
+        int specialRoll = ThreadLocalRandom.current().nextInt(SANTE_MAX - SANTE_MIN + 1);
+        double specialRatio = SPECIAL_RATIO_MIN + specialRoll * 0.2d;
+        sante.decreaseSanTE(victim.getUniqueId(),
+                AttackPower.special(attacker, specialRatio, attackBonus ? 1d : 0d, multiplier));
 
+        // 2026-10-21 需求 4：每次命中敌人扣自己 3 点 SanTE（多目标只记一次）
         if (sanDrain != null) {
             sanDrain.onHit();
         }
@@ -195,7 +262,9 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
             pullToward(attacker, victim);
         }
 
-        if (charge.hasCharge()) {
+        if (charged) {
+            // 2026-10-21 需求：普攻**每命中消耗 1 层**充能（消耗成功才结算回血 + 范围真伤）；
+            // 半径按"消耗前"的层数取，满层那一下仍然享受 +1 格
             double radius = CHARGED_RADIUS_BASE + charge.extraReach();
             if (charge.consume(1) > 0) {
                 chargedStrike(attacker, san, radius);
@@ -207,9 +276,13 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         MikomakoSound.slash(attacker);
         MikomakoSound.hit(attacker);
         say(MikomakoFloatingTextComponent.MOMENT_HIT);
-        startCooldown();
+        // 只有充能攻击才吃武器 CD；0 充能纯普攻不设冷却，保证连续点击每一击都有效
+        if (charged) {
+            startCooldown();
+        }
     }
 
+    /** 充能攻击：回血 + 触及范围内 3 点真实伤害（{@code radius} 由调用方在消耗前算好）。 */
     private void chargedStrike(Player attacker, int san, double radius) {
         double heal = CHARGED_HEAL + MikomakoMadness.healBonus(san);
         vitals.heal(attacker, heal);
@@ -222,12 +295,13 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
             if (!faction.isHostileTo(candidate.getUniqueId())) {
                 continue;
             }
-            vitals.trueDamage(candidate, attacker, CHARGED_TRUE_DAMAGE);
+            vitals.trueDamage(candidate, attacker, AttackPower.baseOnlyTrue(CHARGED_TRUE_RATIO));
         }
         MikomakoSound.chargedHit(attacker);
         MikomakoVfx.fullChargePulse(attacker);
     }
 
+    /** 40 档：把敌人向自己拉回 1 格。 */
     private void pullToward(Player attacker, Player victim) {
         Vector delta = attacker.getLocation().toVector().subtract(victim.getLocation().toVector());
         if (delta.lengthSquared() < 1e-4) {
@@ -236,7 +310,7 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         victim.setVelocity(delta.normalize().multiply(0.62d).setY(0.18d));
     }
 
-    // ===== 蓄力与投掷 =====
+    // ───────── 施放：右键蓄力 / 左键空挥 ─────────
 
     @Override
     public void onCast(CastSignal signal) {
@@ -252,9 +326,14 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
             if (charging || throwSystem.isOut() || isCoolingDown() || !canUse()) {
                 return;
             }
+            int now = Bukkit.getCurrentTick();
+            if (now == lastCastTick) {
+                return;     // 同刻重复的左键事件只处理一次
+            }
+            lastCastTick = now;
             MikomakoVfx.slashArc(player, ThreadLocalRandom.current().nextInt(4));
             MikomakoSound.slash(player);
-            startCooldown();
+            // 空挥不设冷却（冷却只在充能攻击结算后启动，避免抢掉下一击的普攻）
             return;
         }
 
@@ -290,6 +369,7 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         }
 
         chargeTicks++;
+        // 松手取消：前 2 刻是 startUsingItem 的置位抖动窗口，不判
         if (chargeTicks > 2 && !player.isHandRaised()) {
             cancelCharge(player);
             return;
@@ -333,13 +413,18 @@ public class MikomakoJuejueMainWeapon extends MainWeapon {
         requestRepaint();
     }
 
-    // ===== 闸门 =====
+    // ───────── 闸门 ─────────
 
     @Override
     protected boolean canUse() {
+        // 3 技能「圆弧斩」引导那 0.8 秒禁用主武器（普攻与右键投掷都走本闸门 ⇒ 一起被拦）
+        if (circleSlash != null && circleSlash.isChannelPhase()) {
+            return false;
+        }
         return buff != null && buff.canUseMainWeapon() && throwSystem != null && !throwSystem.isOut();
     }
 
+    /** 语音（可选组件；缺失则静默）。 */
     private void say(String moment) {
         if (voice == null) {
             return;

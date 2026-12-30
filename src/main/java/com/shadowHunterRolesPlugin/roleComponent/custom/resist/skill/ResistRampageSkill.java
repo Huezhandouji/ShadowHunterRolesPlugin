@@ -7,6 +7,7 @@ import com.shadowHunterRolesPlugin.roleComponent.builtin.FactionComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.HotbarRenderComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.SanTEComponent;
 import com.shadowHunterRolesPlugin.roleComponent.builtin.VitalsComponent;
+import com.shadowHunterRolesPlugin.roleComponent.builtin.attack.AttackPower;
 import com.shadowHunterRolesPlugin.roleComponent.custom.resist.ResistFloatingTextComponent;
 import com.shadowHunterRolesPlugin.roleComponent.custom.resist.ResistSound;
 import com.shadowHunterRolesPlugin.roleComponent.custom.resist.ResistState;
@@ -32,31 +33,71 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 
-/** 「抗争」三技能「被欺压者的咆哮」，引导 0.8 秒（缓慢 IV 并拔出 4 把巨剑）后以 25 格每秒向前突进至多 30 格，对沿途半径 5 格敌人造成 8 点物理与 4 到 6 点特殊值伤害，在落点对半径 10 格敌人造成 10 点物理与 5 到 10 点特殊值伤害，每次命中增加 3 秒战斗时间。 */
+/**
+ * 「抗争」三技能：**被欺压者的咆哮**（重生锚图标，CD 40 秒）。
+ *
+ * <ol>
+ *   <li>引导 {@value #CHANNEL_TICKS} 刻（0.8 秒）拔出 4 把巨剑；</li>
+ *   <li>向前突进最多 {@value #DASH_DISTANCE} 格，速度 {@value #DASH_STEP} 格/刻（25 格/秒），
+ *       撞到方块立即停止；</li>
+ *   <li>突进途中 r={@value #PATH_RADIUS} 的敌人：{@value #PATH_PHYSICAL} 物理 + 4~6 特殊值，
+ *       每人**每段突进只命中一次**；</li>
+ *   <li>落点 r={@value #LAND_RADIUS} 的敌人：{@value #LAND_PHYSICAL} 物理 + 5~10 特殊值
+ *       （与途中命中**可以叠加**）；</li>
+ *   <li>每次命中 +3 秒战斗时间。</li>
+ * </ol>
+ */
 public class ResistRampageSkill extends Skill {
 
+    /** 本组件的登记 id。 */
     public static final String ID = "resist_rampage_skill";
 
+    /** 冷却（刻）——需求 40 秒。 */
     public static final int COOLDOWN_TICKS = 800;
 
+    /** 引导 0.8 秒。 */
     public static final int CHANNEL_TICKS = 16;
 
+    /** 突进速度：25 格/秒 = 1.25 格/刻。 */
     public static final double DASH_STEP = 1.25d;
 
+    /** 最大突进距离（30 格）。 */
     public static final double DASH_DISTANCE = 30d;
 
+    /** 突进途中命中半径（r=5）。 */
     public static final double PATH_RADIUS = 5.0d;
 
+    /** 落点半径（r=10）。 */
     public static final double LAND_RADIUS = 10.0d;
 
+    /** 途中：8 物理 + 4~6 特殊值（旧数值，结算已走 {@code *_RATIO}）。 */
     public static final double PATH_PHYSICAL = 8d;
     public static final int PATH_SPECIAL_MIN = 4;
     public static final int PATH_SPECIAL_MAX = 6;
 
+    /** 途中物理倍率：旧伤害 8 ⇒ 8/10。 */
+    public static final double PATH_PHYSICAL_RATIO = 0.8d;
+
+    /** 途中特殊值倍率区间：旧特殊值 4~6 ⇒ 4/5 ~ 6/5。 */
+    public static final double PATH_SPECIAL_RATIO_MIN = 0.8d;
+    public static final double PATH_SPECIAL_RATIO_MAX = 1.2d;
+
+    /** 落点：10 物理 + 5~10 特殊值（旧数值，结算已走 {@code *_RATIO}）。 */
     public static final double LAND_PHYSICAL = 10d;
     public static final int LAND_SPECIAL_MIN = 5;
     public static final int LAND_SPECIAL_MAX = 10;
 
+    /** 落点物理倍率：旧伤害 10 ⇒ 10/10。 */
+    public static final double LAND_PHYSICAL_RATIO = 1.0d;
+
+    /** 落点特殊值倍率区间：旧特殊值 5~10 ⇒ 5/5 ~ 10/5。 */
+    public static final double LAND_SPECIAL_RATIO_MIN = 1.0d;
+    public static final double LAND_SPECIAL_RATIO_MAX = 2.0d;
+
+    /** 特殊值倍率网格步长（每 +1 点旧特殊值 = +0.2 倍率）。 */
+    public static final double SPECIAL_RATIO_STEP = 0.2d;
+
+    /** 每次命中加时（秒）。 */
     public static final int BATTLE_ADD = 3;
 
     private VitalsComponent vitals;
@@ -70,7 +111,7 @@ public class ResistRampageSkill extends Skill {
     private final Random random = new Random();
     private final Set<UUID> dashHits = new HashSet<>();
 
-    private int phase;          
+    private int phase;          //0 空闲 / 1 引导 / 2 突进 / 3 落点收尾
     private int channelTick;
     private int aftermathTimer;
     private double travelled;
@@ -82,6 +123,7 @@ public class ResistRampageSkill extends Skill {
         super(id, services, specification);
     }
 
+    /** 技能描述符。 */
     public static final class Specification extends Skill.Specification<ResistRampageSkill> {
 
         public Specification() {
@@ -89,8 +131,20 @@ public class ResistRampageSkill extends Skill {
                     List.of(
                             Component.text("引导 0.8 秒，从地底拔出 4 把巨剑"),
                             Component.text("向前突进最多 30 格（25 格/秒），撞到方块立即停止"),
-                            Component.text("途中 5 格内敌人：8 物理 + 4~6 特殊值（每人只命中一次）"),
-                            Component.text("落点 10 格内敌人：10 物理 + 5~10 特殊值（可与途中叠加）"),
+                            Component.text("途中 5 格内敌人：")
+                                    .append(AttackPower.damageText("8 物理", AttackPower.Kind.PHYSICAL,
+                                            PATH_PHYSICAL_RATIO))
+                                    .append(Component.text(" + "))
+                                    .append(AttackPower.damageText("4~6 特殊值", AttackPower.Kind.SPECIAL,
+                                            PATH_SPECIAL_RATIO_MIN, PATH_SPECIAL_RATIO_MAX))
+                                    .append(Component.text("（每人只命中一次）")),
+                            Component.text("落点 10 格内敌人：")
+                                    .append(AttackPower.damageText("10 物理", AttackPower.Kind.PHYSICAL,
+                                            LAND_PHYSICAL_RATIO))
+                                    .append(Component.text(" + "))
+                                    .append(AttackPower.damageText("5~10 特殊值", AttackPower.Kind.SPECIAL,
+                                            LAND_SPECIAL_RATIO_MIN, LAND_SPECIAL_RATIO_MAX))
+                                    .append(Component.text("（可与途中叠加）")),
                             Component.text("每次命中 +3 秒战斗时间；冷却 40 秒")
                     ),
                     800, 0, Material.RESPAWN_ANCHOR);
@@ -162,7 +216,7 @@ public class ResistRampageSkill extends Skill {
         return 0;
     }
 
-    // ===== 施放与每刻推进 =====
+    // ───────── 施放 ─────────
 
     @Override
     public void onCast(CastSignal signal) {
@@ -194,6 +248,8 @@ public class ResistRampageSkill extends Skill {
         }
     }
 
+    // ───────── 每刻 ─────────
+
     @Override
     public void update() {
         if (phase == 0) {
@@ -219,12 +275,14 @@ public class ResistRampageSkill extends Skill {
 
     private void tickChannel(Player owner, World world) {
         channelTick++;
+        //需求 6：引导期间缓慢 IV
         if (buff != null) {
             buff.applyPotionEffect(org.bukkit.potion.PotionEffectType.SLOWNESS, 6, 3);
         }
         if (channelTick % 2 == 0) {
             showChannelTitle(owner);
             ResistVfx.rampageCharge(world, owner.getLocation(), channelTick);
+            //需求 8：竖向范围圈（自身 / 15 格 / 30 格）
             ResistVfx.rampageRangeHint(world, owner.getLocation(), direction, channelTick);
         }
         if (channelSwords != null) {
@@ -247,6 +305,7 @@ public class ResistRampageSkill extends Skill {
         }
     }
 
+    /** 需求 6：屏幕 title 显示「引导中：X.X秒」。 */
     private void showChannelTitle(Player owner) {
         double remain = Math.max(0d, (CHANNEL_TICKS - channelTick) / 20d);
         Component main = Component.text(
@@ -288,21 +347,24 @@ public class ResistRampageSkill extends Skill {
         }
     }
 
-    // ===== 命中结算 =====
+    // ───────── 命中 ─────────
 
+    /** 途中：r5 内每个敌人只命中一次。 */
     private void hitPathTargets(Player owner, World world) {
         for (Player target : world.getNearbyPlayers(owner.getLocation(), PATH_RADIUS)) {
             if (target == null || target.equals(owner) || !isAlive(target) || !isHostile(target)) {
                 continue;
             }
             if (!dashHits.add(target.getUniqueId())) {
-                continue;   
+                continue;   //本段已命中
             }
             if (vitals != null) {
-                vitals.physicalDamage(target, owner, PATH_PHYSICAL);
+                vitals.physicalDamage(target, owner, AttackPower.physical(owner, PATH_PHYSICAL_RATIO));
             }
             if (sante != null) {
-                sante.decreaseSanTE(target.getUniqueId(), roll(PATH_SPECIAL_MIN, PATH_SPECIAL_MAX));
+                int rolled = roll(PATH_SPECIAL_MIN, PATH_SPECIAL_MAX);
+                sante.decreaseSanTE(target.getUniqueId(),
+                        AttackPower.special(owner, specialRatioForRoll(rolled, PATH_SPECIAL_MIN, PATH_SPECIAL_RATIO_MIN)));
             }
             target.setNoDamageTicks(0);
             if (passive != null) {
@@ -313,6 +375,7 @@ public class ResistRampageSkill extends Skill {
         }
     }
 
+    /** 落点：r10 内所有敌人（与途中命中可叠加）。 */
     private void land(Player owner, World world) {
         Location center = owner.getLocation().clone();
         phase = 3;
@@ -327,10 +390,12 @@ public class ResistRampageSkill extends Skill {
                 continue;
             }
             if (vitals != null) {
-                vitals.physicalDamage(target, owner, LAND_PHYSICAL);
+                vitals.physicalDamage(target, owner, AttackPower.physical(owner, LAND_PHYSICAL_RATIO));
             }
             if (sante != null) {
-                sante.decreaseSanTE(target.getUniqueId(), roll(LAND_SPECIAL_MIN, LAND_SPECIAL_MAX));
+                int rolled = roll(LAND_SPECIAL_MIN, LAND_SPECIAL_MAX);
+                sante.decreaseSanTE(target.getUniqueId(),
+                        AttackPower.special(owner, specialRatioForRoll(rolled, LAND_SPECIAL_MIN, LAND_SPECIAL_RATIO_MIN)));
             }
             target.setNoDamageTicks(0);
             if (passive != null) {
@@ -362,8 +427,9 @@ public class ResistRampageSkill extends Skill {
         dashHits.clear();
     }
 
-    // ===== 工具与读口 =====
+    // ───────── 工具 ─────────
 
+    /** 前方下一格是否被方块挡住（脚部 + 头部两处采样）。 */
     private static boolean blocked(Location from, Vector dir) {
         Location next = from.clone().add(dir.clone().multiply(DASH_STEP));
         World world = next.getWorld();
@@ -395,20 +461,34 @@ public class ResistRampageSkill extends Skill {
         return min + random.nextInt(Math.max(1, max - min + 1));
     }
 
+    /**
+     * **旧整数 roll → 特殊值倍率**（纯函数；0.2 步长换算）。
+     *
+     * @param rolled   已抽好的旧整数值（落在 {@code [min, max]}）
+     * @param min      该区间的旧整数下限
+     * @param ratioMin 该区间对应的倍率下限
+     */
+    public static double specialRatioForRoll(int rolled, int min, double ratioMin) {
+        return ratioMin + (Math.max(min, rolled) - min) * SPECIAL_RATIO_STEP;
+    }
+
     private boolean isHostile(Player other) {
         return faction != null && faction.isHostileTo(other.getUniqueId());
     }
 
     private static boolean isAlive(Player player) {
+        //创造 / 旁观不参与索敌（否则击退/击落会作用到不该作用的玩家）
         return player.isOnline() && !player.isDead() && player.getHealth() > 0d
                 && player.getGameMode() != org.bukkit.GameMode.CREATIVE
                 && player.getGameMode() != org.bukkit.GameMode.SPECTATOR;
     }
 
+    /** 当前阶段（0 空闲 / 1 引导 / 2 突进 / 3 收尾）。 */
     public int phase() {
         return phase;
     }
 
+    /** 已突进距离（诊断读口）。 */
     public double travelled() {
         return travelled;
     }

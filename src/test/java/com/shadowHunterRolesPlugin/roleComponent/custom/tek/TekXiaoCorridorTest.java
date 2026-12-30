@@ -84,11 +84,11 @@ public class TekXiaoCorridorTest {
     @Test
     public void 回归_竖直分量绝不能污染侧向偏移() {
         double eyeHeight = 1.62d;
-        double lateralOldBuggy = Math.abs(-eyeHeight);   
+        double lateralOldBuggy = Math.abs(-eyeHeight);
         assertTrue("旧算法算出的'侧向偏移'确实超过容差（这正是当年打不中的原因）",
                 lateralOldBuggy > LATERAL);
 
-        double lateralNew = Math.abs(0d * AZ - 3d * AX);  
+        double lateralNew = Math.abs(0d * AZ - 3d * AX);
         assertTrue("新算法的侧向偏移为 0 ⇒ 不受竖直差影响", lateralNew <= LATERAL);
 
         assertTrue("因此同高正前方必然命中", hit(0d, 3d, 0d));

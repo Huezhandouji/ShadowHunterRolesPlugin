@@ -83,7 +83,7 @@ public class TekTruthTest {
         TekTruth.add(A, 3);
         TekTruth.add(B, 4);
         assertFalse(TekTruth.isUnlocked());
-        TekTruth.add(B, 6); 
+        TekTruth.add(B, 6);
         assertTrue(TekTruth.isUnlocked());
     }
 

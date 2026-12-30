@@ -83,7 +83,7 @@ public class SayakaImbalanceTest {
         UUID target = id();
         UUID owner = id();
         try {
-            SayakaImbalance.add(target, 30, 0, owner);      
+            SayakaImbalance.add(target, 30, 0, owner);
             SayakaImbalance.AddResult blocked = SayakaImbalance.add(target, 10, 50, owner);
             assertTrue("爆发期间必须被拦下", blocked.blockedDuringBurst());
             assertFalse(blocked.triggered());
@@ -195,7 +195,7 @@ public class SayakaImbalanceTest {
         UUID target = id();
         UUID owner = id();
         try {
-            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);   
+            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);
             assertTrue("触发后处于爆发中", SayakaImbalance.isBursting(target, 1));
             assertEquals("爆发时层数归零", 0, SayakaImbalance.amountOf(target));
 
@@ -258,14 +258,14 @@ public class SayakaImbalanceTest {
             assertEquals("距最后叠层 199 刻：无消退", 0, SayakaImbalance.decay(299).size());
             assertEquals(10, SayakaImbalance.amountOf(target));
 
-            List<SayakaImbalance.DecayEvent> first = SayakaImbalance.decay(300);   
+            List<SayakaImbalance.DecayEvent> first = SayakaImbalance.decay(300);
             assertEquals("整 10 秒：恰好退 1 层", 1, first.size());
             assertEquals(target, first.get(0).target());
             assertEquals(10, first.get(0).before());
             assertEquals(9, first.get(0).after());
             assertEquals(9, SayakaImbalance.amountOf(target));
 
-            SayakaImbalance.add(target, 5, 301, owner);    
+            SayakaImbalance.add(target, 5, 301, owner);
             assertEquals(14, SayakaImbalance.amountOf(target));
             assertEquals("新叠层后 10 秒内不得消退", 0, SayakaImbalance.decay(500).size());
             assertEquals(14, SayakaImbalance.amountOf(target));
@@ -302,7 +302,7 @@ public class SayakaImbalanceTest {
         UUID target = id();
         UUID owner = id();
         try {
-            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);   
+            SayakaImbalance.add(target, SayakaImbalance.MAX, 0, owner);
             assertTrue(SayakaImbalance.isBursting(target, 200));
             assertEquals("爆发中没有层可退，也不产生消退事件", 0, SayakaImbalance.decay(200).size());
             assertEquals(0, SayakaImbalance.amountOf(target));

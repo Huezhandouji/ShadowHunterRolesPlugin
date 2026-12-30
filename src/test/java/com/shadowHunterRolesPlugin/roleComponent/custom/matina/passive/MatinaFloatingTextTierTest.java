@@ -103,7 +103,7 @@ public class MatinaFloatingTextTierTest {
                 FloatingTextComponent.MOMENT_LOW_HP,
                 FloatingTextComponent.MOMENT_KILL,
                 FloatingTextComponent.MOMENT_SPAWN,
-                null, 
+                null,
         };
         for (String moment : moments) {
             assertEquals("时刻 [" + moment + "] 必须走米塔滚地",

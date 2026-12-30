@@ -35,13 +35,13 @@ public final class HotbarRenderer {
 
     private static boolean differsFromLast(Map<Integer, ItemStack> lastRendered, int slot, ItemStack incoming) {
         if (lastRendered == null) {
-            return true; 
+            return true;
         }
         ItemStack before = lastRendered.get(slot);
         if (before == null) {
-            return true; 
+            return true;
         }
-        return !before.equals(incoming); 
+        return !before.equals(incoming);
     }
 
     /** 纯函数变化判定，首帧或槽位新增内容时返回 true。 */

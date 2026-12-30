@@ -138,7 +138,7 @@ public final class ResistSwordSwing {
                 .add(side.clone().multiply(Math.sin(angle)));
         Location pos = eye.clone()
                 .add(bladeDir.clone().multiply(SWING_RADIUS))
-                .add(0d, -0.45d, 0d);       
+                .add(0d, -0.45d, 0d);
         pos.setYaw(0f);
         pos.setPitch(0f);
         sword.teleport(pos);

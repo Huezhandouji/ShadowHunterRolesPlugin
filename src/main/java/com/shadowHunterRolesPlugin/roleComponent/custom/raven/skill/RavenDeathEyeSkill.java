@@ -122,7 +122,7 @@ public class RavenDeathEyeSkill extends Skill {
                     return;
                 }
                 if (org.bukkit.Bukkit.getCurrentTick() > killWindowUntilTick) {
-                    return;     
+                    return;
                 }
                 refreshSkyStrike();
             });
@@ -189,9 +189,9 @@ public class RavenDeathEyeSkill extends Skill {
         if (targets.isEmpty()) {
             return;
         }
-        int shots = weapon.ammo();      
+        int shots = weapon.ammo();
         if (shots <= 0) {
-            return;     
+            return;
         }
         weapon.startVolley(targets, shots, heal);
         killWindowUntilTick = org.bukkit.Bukkit.getCurrentTick() + KILL_ATTRIBUTION_TICKS;
@@ -248,7 +248,7 @@ public class RavenDeathEyeSkill extends Skill {
         }
 
         pendingTargets = targets;
-        pendingHealOnHit = hovering;     
+        pendingHealOnHit = hovering;
         lockUntilTick = org.bukkit.Bukkit.getCurrentTick() + LOCK_TICKS;
         for (Player target : targets) {
             RavenVfx.ravenLockConfirm(world, target.getLocation());

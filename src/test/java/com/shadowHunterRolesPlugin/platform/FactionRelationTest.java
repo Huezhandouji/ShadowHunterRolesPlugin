@@ -83,9 +83,9 @@ public class FactionRelationTest {
     @Test
     public void fullTruthTableForTwoUuidVerdict() {
         boolean[][] expected = {
-                {   false,  true,   true  },   
-                {   true,   false,  true  },   
-                {   true,   true,   true  },   
+                {   false,  true,   true  },
+                {   true,   false,  true  },
+                {   true,   true,   true  },
         };
         Faction[] order = {Faction.SHADOW, Faction.HUNTER, Faction.UNKNOWN};
         for (int i = 0; i < order.length; i++) {

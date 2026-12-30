@@ -38,7 +38,7 @@ public class SkillUtil {
             hit.add(target);
 
             double distance = start.toVector().distance(rayResult.getHitPosition());
-            if (distance <= 0.0001) break; 
+            if (distance <= 0.0001) break;
 
             remaining -= distance;
             start = rayResult.getHitPosition().toLocation(player.getWorld());

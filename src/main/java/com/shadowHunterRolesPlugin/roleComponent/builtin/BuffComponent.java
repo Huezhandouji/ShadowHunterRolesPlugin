@@ -413,7 +413,7 @@ public class BuffComponent extends RoleComponent implements OperationProvider {
                 }
                 BuffComponent other = targetOf(target);
                 if (other == null) {
-                    return null;    
+                    return null;
                 }
                 return Boolean.toString(other.applyPotionEffect(potion.createEffect(duration, amplifier)));
             }

@@ -11,10 +11,10 @@ public class TextAnimMathTest {
 
     @Test
     public void staggerTicksMatchesDatapackFormula() {
-        assertEquals(3, TextUtil.Anim.staggerTicks(100));  
-        assertEquals(6, TextUtil.Anim.staggerTicks(50));   
-        assertEquals(2, TextUtil.Anim.staggerTicks(150));  
-        assertEquals(1, TextUtil.Anim.staggerTicks(300));  
+        assertEquals(3, TextUtil.Anim.staggerTicks(100));
+        assertEquals(6, TextUtil.Anim.staggerTicks(50));
+        assertEquals(2, TextUtil.Anim.staggerTicks(150));
+        assertEquals(1, TextUtil.Anim.staggerTicks(300));
     }
 
     @Test
@@ -53,8 +53,8 @@ public class TextAnimMathTest {
         assertEquals(0, TextUtil.Anim.startTickOf(2, 5, TextUtil.Style.CENTER_IN_CENTER_OUT, 100, 0));
         int left = TextUtil.Anim.startTickOf(0, 5, TextUtil.Style.CENTER_IN_CENTER_OUT, 100, 0);
         int right = TextUtil.Anim.startTickOf(4, 5, TextUtil.Style.CENTER_IN_CENTER_OUT, 100, 0);
-        assertEquals(left, right); 
-        assertTrue(left > 0);      
+        assertEquals(left, right);
+        assertTrue(left > 0);
     }
 
     @Test
@@ -74,12 +74,12 @@ public class TextAnimMathTest {
     public void inProgressConvergesToEnds() {
         assertEquals(0d, TextUtil.Anim.inProgress(0, 8), 1e-9);
         assertEquals(1d, TextUtil.Anim.inProgress(7, 8), 1e-9);
-        assertEquals(1d, TextUtil.Anim.inProgress(8, 8), 1e-9); 
+        assertEquals(1d, TextUtil.Anim.inProgress(8, 8), 1e-9);
     }
 
     @Test
     public void inProgressDegenerateFrames() {
-        assertEquals(1d, TextUtil.Anim.inProgress(0, 1), 1e-9); 
+        assertEquals(1d, TextUtil.Anim.inProgress(0, 1), 1e-9);
     }
 
     @Test
@@ -91,8 +91,8 @@ public class TextAnimMathTest {
 
     @Test
     public void centerWeightEndsAndMiddle() {
-        assertEquals(0d, TextUtil.Anim.centerWeight(2, 5), 1e-9); 
-        assertEquals(1d, TextUtil.Anim.centerWeight(0, 5), 1e-9); 
+        assertEquals(0d, TextUtil.Anim.centerWeight(2, 5), 1e-9);
+        assertEquals(1d, TextUtil.Anim.centerWeight(0, 5), 1e-9);
         assertEquals(1d, TextUtil.Anim.centerWeight(4, 5), 1e-9);
     }
 

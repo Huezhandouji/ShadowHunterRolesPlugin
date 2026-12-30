@@ -174,8 +174,8 @@ public class SanTEComponentOperationTest {
         sante.addListener(SUBSCRIBER, second);
 
         assertEquals("添加两条监听", 2, sante.listenerCount());
-        sante.set(40);                 
-        sante.set(500);                
+        sante.set(40);
+        sante.set(500);
 
         assertEquals("第一条收到两次", 2, first.seen.size());
         assertEquals("第一条载荷 = 100→40", 100, first.seen.get(0).previous());
@@ -192,8 +192,8 @@ public class SanTEComponentOperationTest {
         RecordingListener subscriber = new RecordingListener();
         sante.addListener(SUBSCRIBER, subscriber);
 
-        sante.set(10);                 
-        sante.decrease(10);            
+        sante.set(10);
+        sante.decrease(10);
 
         assertEquals("写入两次 ⇒ 两条通知", 2, subscriber.seen.size());
         SanTEComponent.Change zeroing = subscriber.seen.get(subscriber.seen.size() - 1);

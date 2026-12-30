@@ -20,11 +20,26 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 「红」三技能「血亲呼唤」，引导 1 秒（缓慢 IV 与抗性 V）后结算半径 12 格内 5 层流血与 1 秒黑暗，赋予自身最大生命加 10、回血、速度 IV、抗性 II、主武器与一技能伤害加 3、控制转为缓慢 III 及免疫中毒与凋零。
- * <p>大招期间 20 格内有敌人时每秒扣 2 点 SanTE，血量跌入最后 20% 时获得 3 秒抗性 V 并在结束后收招，SanTE 归零则提前结束，收招后进入 20 秒冷却。
+ * 三技能（大招）：**血亲呼唤**（红石块）。
+ *
+ * <h2>引导 1 秒</h2>
+ * 缓慢 IV + 抗性 V；四根红石柱从地面旋转升起、汇入自身后向外爆开。
+ *
+ * <h2>引导结束</h2>
+ * <ul>
+ *   <li>r=12 内每个敌人结算 <b>5 层流血</b> + 黑暗 1 秒；</li>
+ *   <li>红：最大生命 <b>+10</b>、回复 <b>10</b>、速度 IV、抗性 II；</li>
+ *   <li>主武器与一技能的全部伤害 <b>+3</b>（物理与特殊值都加）；</li>
+ *   <li>期间受到的控制（失明 / 黑暗 / 缓慢 ≥4 / 定身 / 沉默）统一改为**缓慢 III（同时长）**；</li>
+ *   <li>免疫中毒 / 凋零；</li>
+ *   <li>血量进入最后 20% ⇒ 获得 3 秒抗性 V，抗性结束即结束大招；</li>
+ *   <li>每秒扣 2 SanTE，每 8 秒 +2（上限 6）；12 格内没有敌人时不扣；SanTE 归零 ⇒ 结束并接受归零惩罚。</li>
+ * </ul>
+ * CD 20 秒，**大招结束后**才进入冷却。
  */
 public class RedSolitaryArroganceSkill extends Skill {
 
+    /** 本组件的登记 id。 */
     public static final String ID = "red_solitary_arrogance_skill";
 
     public static final int CHANNEL_TICKS = 20;
@@ -37,6 +52,7 @@ public class RedSolitaryArroganceSkill extends Skill {
     public static final int COOLDOWN_AFTER_END = 400;
     public static final int FINISH_RESIST_TICKS = 60;
 
+    /** 「没有敌人就不扣 SanTE」的判定半径（2026-10-21 需求：由 12 扩到 20）。 */
     public static final double NO_DRAIN_RADIUS = 20d;
 
     private static final NamespacedKey ULT_HEALTH_KEY = KeyFactory.Registry.of("red_ult_health");
@@ -62,6 +78,7 @@ public class RedSolitaryArroganceSkill extends Skill {
         super(id, services, specification);
     }
 
+    /** 描述符。 */
     public static final class Specification extends Skill.Specification<RedSolitaryArroganceSkill> {
 
         public Specification() {
@@ -104,8 +121,9 @@ public class RedSolitaryArroganceSkill extends Skill {
 
     @Override
     public void stop() {
-        if (active) {
-            endUltimate(false);
+        //S2：异常结束（死亡 / 掉线 / 换角色）若大招仍在引导或生效，必须收招并补一次冷却
+        if (active || channeling) {
+            endUltimate(true);
         }
         channeling = false;
         active = false;
@@ -135,6 +153,8 @@ public class RedSolitaryArroganceSkill extends Skill {
     public void update() {
         Player player = svc().self().player();
         if (player == null || !player.isOnline() || player.isDead()) {
+            //S2：死亡 / 掉线等异常结束也要收招并补一次冷却（endUltimate 内部保证只补一次）
+            endUltimate(true);
             return;
         }
         if (channeling) {
@@ -188,12 +208,14 @@ public class RedSolitaryArroganceSkill extends Skill {
         ultTicks++;
         phase++;
 
+        // 控制统一转缓慢 III（同时长）
         convertControl(player, PotionEffectType.BLINDNESS);
         convertControl(player, PotionEffectType.DARKNESS);
         convertSlow(player);
         convertBuff(player, BuffType.STUN);
         convertBuff(player, BuffType.SILENCE);
 
+        // 免疫中毒 / 凋零
         player.removePotionEffect(PotionEffectType.POISON);
         player.removePotionEffect(PotionEffectType.WITHER);
 
@@ -205,6 +227,7 @@ public class RedSolitaryArroganceSkill extends Skill {
             RedFx.ultAura(player, phase);
         }
 
+        // 残血保护：进入最后 20% ⇒ 抗性 V 3 秒，结束后收招
         double max = player.getMaxHealth();
         if (!finishing && player.getHealth() <= max * 0.2d) {
             finishing = true;
@@ -216,18 +239,21 @@ public class RedSolitaryArroganceSkill extends Skill {
             return;
         }
 
+        // SanTE 消耗：12 格内有敌人才扣
         if (++secondTimer >= 20) {
             secondTimer = 0;
             if (hasEnemyNear(player, NO_DRAIN_RADIUS)) {
                 int step = Math.min(6, 2 + 2 * (ultTicks / 160));
                 sante.decrease(step);
                 if (sante.current() <= 0) {
+                    // 归零：结束并交给内建归零惩罚
                     endUltimate(true);
                 }
             }
         }
     }
 
+    /** 失明 / 黑暗 ⇒ 同时长的缓慢 III。 */
     private void convertControl(Player player, PotionEffectType type) {
         PotionEffect effect = player.getPotionEffect(type);
         if (effect == null) {
@@ -237,6 +263,7 @@ public class RedSolitaryArroganceSkill extends Skill {
         buff.applyPotionEffect(PotionEffectType.SLOWNESS, effect.getDuration(), 2, true, false);
     }
 
+    /** 缓慢 ≥ IV ⇒ 缓慢 III（同时长）。 */
     private void convertSlow(Player player) {
         PotionEffect effect = player.getPotionEffect(PotionEffectType.SLOWNESS);
         if (effect == null || effect.getAmplifier() < 3) {
@@ -246,6 +273,7 @@ public class RedSolitaryArroganceSkill extends Skill {
         buff.applyPotionEffect(PotionEffectType.SLOWNESS, effect.getDuration(), 2, true, false);
     }
 
+    /** 插件侧 STUN / SILENCE ⇒ 同时长的缓慢 III。 */
     private void convertBuff(Player player, BuffType type) {
         if (!buff.has(type)) {
             return;
@@ -264,6 +292,7 @@ public class RedSolitaryArroganceSkill extends Skill {
         return false;
     }
 
+    /** 收招：摘掉上限加成与控制增益，进入 20 秒冷却。 */
     private void endUltimate(boolean startCooldown) {
         if (!active && !channeling) {
             return;
@@ -277,7 +306,7 @@ public class RedSolitaryArroganceSkill extends Skill {
             player.removePotionEffect(PotionEffectType.SPEED);
             player.removePotionEffect(PotionEffectType.RESISTANCE);
         }
-        if (startCooldown) {
+        if (startCooldown && !isCoolingDown()) {
             startCooldown(COOLDOWN_AFTER_END);
         }
         if (player != null && voice != null) {
@@ -285,6 +314,7 @@ public class RedSolitaryArroganceSkill extends Skill {
         }
     }
 
+    /** 主武器 / 一技能的额外伤害（大招期间 +3）。 */
     public double damageBonus() {
         return active ? DAMAGE_BONUS : 0d;
     }
@@ -294,10 +324,8 @@ public class RedSolitaryArroganceSkill extends Skill {
     }
 
     private void refundCooldown() {
-        int remaining = remainingCooldownTicks();
-        if (remaining > 0) {
-            startCooldown(Math.max(0, remaining - RedBleedPassive.FRUGAL_CD_REFUND));
-        }
+        //S11：走统一加速入口（只减剩余冷却 + 打开展示窗口）
+        refundCooldownTicks(RedBleedPassive.FRUGAL_CD_REFUND);
     }
 
     @Override

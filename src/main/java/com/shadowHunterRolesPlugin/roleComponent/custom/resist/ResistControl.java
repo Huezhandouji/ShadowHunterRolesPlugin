@@ -49,7 +49,7 @@ public final class ResistControl {
         }
         PotionEffect jump = player.getPotionEffect(PotionEffectType.JUMP_BOOST);
         if (jump != null && jump.getAmplifier() < 0) {
-            mask |= BIT_JUMP_LOCK;      
+            mask |= BIT_JUMP_LOCK;
         }
         if (player.getPotionEffect(PotionEffectType.BLINDNESS) != null) {
             mask |= BIT_BLINDNESS;

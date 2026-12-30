@@ -83,8 +83,8 @@ public class ComponentOperationDispatchTest {
     @Test
     public void indexDisambiguatesDuplicates() {
         List<RoleComponent> components = List.of(
-                new PlainStub("dup"),          
-                new ProviderStub("dup"));      
+                new PlainStub("dup"),
+                new ProviderStub("dup"));
         assertNull("下标 0 = 非 provider ⇒ null", RoleAPIImpl.dispatchOperation(components, "dup#0", "x"));
         assertEquals("下标 1 = provider ⇒ 原样返回", "ok:x", RoleAPIImpl.dispatchOperation(components, "dup#1", "x"));
     }

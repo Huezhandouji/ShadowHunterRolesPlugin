@@ -96,7 +96,7 @@ public class RavenFloatingTextComponent extends FloatingTextComponent {
         }
         int now = org.bukkit.Bukkit.getCurrentTick();
         if (now - lastCombatLineTick < COMBAT_LINE_GAP_TICKS) {
-            return 0;       
+            return 0;
         }
         lastCombatLineTick = now;
         return sayBurst(who, moment, 1, 2, castBurstGapTicks());
@@ -132,7 +132,7 @@ public class RavenFloatingTextComponent extends FloatingTextComponent {
     private void observeHover(Player me) {
         RavenAirMobilityPassive flight = findComponent(RavenAirMobilityPassive.class);
         if (flight == null || !flight.isHovering()) {
-            nextHoverLineTick = -1;     
+            nextHoverLineTick = -1;
             return;
         }
         int now = org.bukkit.Bukkit.getCurrentTick();
@@ -146,7 +146,7 @@ public class RavenFloatingTextComponent extends FloatingTextComponent {
                 nextHoverLineTick = now + HOVER_LINE_INTERVAL_TICKS
                         + java.util.concurrent.ThreadLocalRandom.current().nextInt(HOVER_LINE_JITTER_TICKS);
             } else {
-                nextHoverLineTick = now + 20;   
+                nextHoverLineTick = now + 20;
             }
         }
     }
@@ -181,7 +181,7 @@ public class RavenFloatingTextComponent extends FloatingTextComponent {
         if (me != null && me.getHealth() <= 0d && !deathSaid) {
             deathSaid = true;
             say(me, MOMENT_DEATH, null);
-            return;     
+            return;
         }
         super.onDamaged(source, amount);
     }
@@ -221,23 +221,23 @@ public class RavenFloatingTextComponent extends FloatingTextComponent {
     protected TextUtil.Style styleFor(String moment) {
         String key = moment == null ? "" : moment;
         return switch (key) {
-            case MOMENT_IDLE -> TextUtil.Style.PLAIN_FADE;                  
-            case MOMENT_SPAWN -> TextUtil.Style.GROW_SLOW;                  
-            case MOMENT_MELEE_HIT -> TextUtil.Style.POP_SCALE;              
-            case MOMENT_SHOT_HIT -> TextUtil.Style.SLIDE_LEFT_IN;           
-            case MOMENT_CAST, MOMENT_SKILL_DASH -> TextUtil.Style.FLOAT_UP_IN;   
-            case MOMENT_SKILL_MOBILITY -> TextUtil.Style.SPIN_RIGHT_IN;     
-            case MOMENT_SKILL_DEADEYE -> TextUtil.Style.CENTER_IN_CENTER_OUT;   
-            case MOMENT_SKILL_SOMERSAULT -> TextUtil.Style.DROP_DOWN_IN;    
-            case MOMENT_HOVER -> TextUtil.Style.FLOAT_UP_IN;                
-            case MOMENT_LANDING -> TextUtil.Style.GROUND_SMASH;             
-            case MOMENT_KILL -> TextUtil.Style.POP_STRETCH_Y;               
-            case MOMENT_CONTROLLED -> TextUtil.Style.DECODE_IN;             
-            case MOMENT_RELOAD -> TextUtil.Style.TYPEWRITER_FADE;           
-            case MOMENT_NO_TARGET -> TextUtil.Style.RANDOM_FADE_IN_RANDOM_OUT;   
-            case MOMENT_HURT -> TextUtil.Style.FLIP_RANDOM_Y_IN;            
-            case MOMENT_LOW_HP -> TextUtil.Style.TYPEWRITER_BACKSPACE_BOTH;  
-            case MOMENT_DEATH -> TextUtil.Style.OBFUSCATE_OUT;              
+            case MOMENT_IDLE -> TextUtil.Style.PLAIN_FADE;
+            case MOMENT_SPAWN -> TextUtil.Style.GROW_SLOW;
+            case MOMENT_MELEE_HIT -> TextUtil.Style.POP_SCALE;
+            case MOMENT_SHOT_HIT -> TextUtil.Style.SLIDE_LEFT_IN;
+            case MOMENT_CAST, MOMENT_SKILL_DASH -> TextUtil.Style.FLOAT_UP_IN;
+            case MOMENT_SKILL_MOBILITY -> TextUtil.Style.SPIN_RIGHT_IN;
+            case MOMENT_SKILL_DEADEYE -> TextUtil.Style.CENTER_IN_CENTER_OUT;
+            case MOMENT_SKILL_SOMERSAULT -> TextUtil.Style.DROP_DOWN_IN;
+            case MOMENT_HOVER -> TextUtil.Style.FLOAT_UP_IN;
+            case MOMENT_LANDING -> TextUtil.Style.GROUND_SMASH;
+            case MOMENT_KILL -> TextUtil.Style.POP_STRETCH_Y;
+            case MOMENT_CONTROLLED -> TextUtil.Style.DECODE_IN;
+            case MOMENT_RELOAD -> TextUtil.Style.TYPEWRITER_FADE;
+            case MOMENT_NO_TARGET -> TextUtil.Style.RANDOM_FADE_IN_RANDOM_OUT;
+            case MOMENT_HURT -> TextUtil.Style.FLIP_RANDOM_Y_IN;
+            case MOMENT_LOW_HP -> TextUtil.Style.TYPEWRITER_BACKSPACE_BOTH;
+            case MOMENT_DEATH -> TextUtil.Style.OBFUSCATE_OUT;
             default -> TextUtil.Style.PLAIN_FADE;
         };
     }

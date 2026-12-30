@@ -91,7 +91,7 @@ public class SayakaFloatingTextComponent extends FloatingTextComponent {
         }
         int now = org.bukkit.Bukkit.getCurrentTick();
         if (now - lastCombatLineTick < COMBAT_LINE_GAP_TICKS) {
-            return 0;       
+            return 0;
         }
         lastCombatLineTick = now;
         return sayBurst(who, moment, 1, 2, castBurstGapTicks());
@@ -143,7 +143,7 @@ public class SayakaFloatingTextComponent extends FloatingTextComponent {
         if (me != null && me.getHealth() <= 0d && !deathSaid) {
             deathSaid = true;
             say(me, MOMENT_DEATH, null);
-            return;     
+            return;
         }
         super.onDamaged(source, amount);
     }
@@ -167,26 +167,26 @@ public class SayakaFloatingTextComponent extends FloatingTextComponent {
     protected TextUtil.Style styleFor(String moment) {
         String key = moment == null ? "" : moment;
         return switch (key) {
-            case MOMENT_IDLE -> TextUtil.Style.PLAIN_FADE;                       
-            case MOMENT_SPAWN -> TextUtil.Style.GROW_SLOW;                       
-            case MOMENT_WEAPON_HIT -> TextUtil.Style.POP_SCALE;                  
-            case MOMENT_GRENADE_CAST -> TextUtil.Style.SLIDE_LEFT_IN;            
-            case MOMENT_GRENADE_FIELD -> TextUtil.Style.CENTER_FADE_IN_RANDOM_OUT;   
-            case MOMENT_CHAIN_FIRST -> TextUtil.Style.SPIN_RIGHT_IN;             
-            case MOMENT_CHAIN_REFRESH -> TextUtil.Style.POP_STRETCH_Y;           
-            case MOMENT_CHAIN_FINAL -> TextUtil.Style.POP_STRETCH_X;             
-            case MOMENT_STORM_START -> TextUtil.Style.CENTER_IN_CENTER_OUT;      
+            case MOMENT_IDLE -> TextUtil.Style.PLAIN_FADE;
+            case MOMENT_SPAWN -> TextUtil.Style.GROW_SLOW;
+            case MOMENT_WEAPON_HIT -> TextUtil.Style.POP_SCALE;
+            case MOMENT_GRENADE_CAST -> TextUtil.Style.SLIDE_LEFT_IN;
+            case MOMENT_GRENADE_FIELD -> TextUtil.Style.CENTER_FADE_IN_RANDOM_OUT;
+            case MOMENT_CHAIN_FIRST -> TextUtil.Style.SPIN_RIGHT_IN;
+            case MOMENT_CHAIN_REFRESH -> TextUtil.Style.POP_STRETCH_Y;
+            case MOMENT_CHAIN_FINAL -> TextUtil.Style.POP_STRETCH_X;
+            case MOMENT_STORM_START -> TextUtil.Style.CENTER_IN_CENTER_OUT;
             case MOMENT_STORM_STAGE_1, MOMENT_STORM_STAGE_2, MOMENT_STORM_STAGE_3 ->
-                    TextUtil.Style.PULSE_Y_IN;                                   
-            case MOMENT_STORM_END -> TextUtil.Style.RANDOM_FADE_IN_RANDOM_OUT;   
-            case MOMENT_BURST -> TextUtil.Style.DECODE_IN;                       
-            case MOMENT_ENERGY_OUT -> TextUtil.Style.TYPEWRITER_FADE;            
-            case MOMENT_CHARGE_GAIN -> TextUtil.Style.SHRINK_IN;                 
-            case MOMENT_CONTROLLED -> TextUtil.Style.TYPEWRITER_BACKSPACE_BOTH;  
-            case MOMENT_HURT -> TextUtil.Style.FLIP_RANDOM_Y_IN;                 
-            case MOMENT_LOW_HP -> TextUtil.Style.TYPEWRITER_BACKSPACE;           
-            case MOMENT_KILL -> TextUtil.Style.FLOAT_UP_IN;                      
-            case MOMENT_DEATH -> TextUtil.Style.OBFUSCATE_OUT;                   
+                    TextUtil.Style.PULSE_Y_IN;
+            case MOMENT_STORM_END -> TextUtil.Style.RANDOM_FADE_IN_RANDOM_OUT;
+            case MOMENT_BURST -> TextUtil.Style.DECODE_IN;
+            case MOMENT_ENERGY_OUT -> TextUtil.Style.TYPEWRITER_FADE;
+            case MOMENT_CHARGE_GAIN -> TextUtil.Style.SHRINK_IN;
+            case MOMENT_CONTROLLED -> TextUtil.Style.TYPEWRITER_BACKSPACE_BOTH;
+            case MOMENT_HURT -> TextUtil.Style.FLIP_RANDOM_Y_IN;
+            case MOMENT_LOW_HP -> TextUtil.Style.TYPEWRITER_BACKSPACE;
+            case MOMENT_KILL -> TextUtil.Style.FLOAT_UP_IN;
+            case MOMENT_DEATH -> TextUtil.Style.OBFUSCATE_OUT;
             default -> TextUtil.Style.PLAIN_FADE;
         };
     }

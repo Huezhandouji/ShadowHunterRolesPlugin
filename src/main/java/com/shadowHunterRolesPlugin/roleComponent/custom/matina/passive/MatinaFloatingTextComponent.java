@@ -314,7 +314,7 @@ public class MatinaFloatingTextComponent extends FloatingTextComponent {
 
     @Override
     protected int castBurstGapTicks() {
-        return 7; 
+        return 7;
     }
 
     /** 组件描述符，仅强依赖 {@link VitalsComponent}，狂暴被动按可选读取。 */

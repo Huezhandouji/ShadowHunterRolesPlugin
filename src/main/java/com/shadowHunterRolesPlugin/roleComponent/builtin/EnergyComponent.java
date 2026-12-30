@@ -193,25 +193,25 @@ public class EnergyComponent extends RoleComponent implements OperationProvider 
     public String onOperationCommand(String payload) {
         if (payload == null) return null;
         String[] tokens = payload.trim().split("\\s+");
-        if (tokens.length == 0 || tokens[0].isEmpty()) return null;   
+        if (tokens.length == 0 || tokens[0].isEmpty()) return null;
         switch (tokens[0]) {
             case "current" -> {
-                if (tokens.length != 1) return null;                     
-                return Integer.toString(current);                        
+                if (tokens.length != 1) return null;
+                return Integer.toString(current);
             }
             case "add", "consume", "set" -> {
-                if (tokens.length != 2) return null;                     
+                if (tokens.length != 2) return null;
                 int amount = parseNonNegative(tokens[1]);
-                if (amount < 0) return null;                             
+                if (amount < 0) return null;
                 switch (tokens[0]) {
                     case "add" -> increase(amount);
                     case "consume" -> tryConsume(amount);
                     default -> set(amount);
                 }
-                return Integer.toString(current);                        
+                return Integer.toString(current);
             }
             default -> {
-                return null;                                             
+                return null;
             }
         }
     }

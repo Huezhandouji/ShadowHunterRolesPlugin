@@ -39,11 +39,11 @@ public class HeronTraumaPassive extends PassiveSkill {
     private static final int MAX_TIER = MAX_STACK_COUNT / RESOLVE_COUNT;
 
     private static final int[] TIER_COLORS = {
-            0x8C8C8C,   
-            0x1E4FB8,   
-            0x2F7BFF,   
-            0x35C8FF,   
-            0xB96BFF    
+            0x8C8C8C,
+            0x1E4FB8,
+            0x2F7BFF,
+            0x35C8FF,
+            0xB96BFF
     };
 
     private static final Sound[] TIER_SOUNDS = {
